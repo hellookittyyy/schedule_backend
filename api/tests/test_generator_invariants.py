@@ -551,10 +551,12 @@ class GeneratorKnownBugTests(APITestCase):
 
     @unittest.expectedFailure
     def test_bug_e_follower_follows_all_leaders(self):
+        # leader_2's only lesson is locked into the last slot, so no slot can
+        # follow it; the follower therefore has to stay unplaced.
         semester = semester_with_slots()
 
         lecture_type = make_room_type('Лекційна')
-        self.make_rooms(lecture_type)
+        rooms = self.make_rooms(lecture_type)
         group = make_group(amount=20)
 
         leader_1 = make_study_plan(
@@ -571,7 +573,7 @@ class GeneratorKnownBugTests(APITestCase):
             teacher=make_teacher(name='Т-2'),
             class_type=make_class_type('Семінар'),
             group=group,
-            amount=6,
+            amount=1,
         )
         follower = make_study_plan(
             semester,
@@ -593,6 +595,11 @@ class GeneratorKnownBugTests(APITestCase):
                 },
             },
         )
+        last_slot = TimeSlot.objects.filter(semester=semester).order_by(
+            '-date', '-period_number'
+        ).first()
+        make_lesson(leader_2, time_slot=last_slot, room=rooms[0], is_locked=True)
+
         make_constraint(
             semester,
             {
