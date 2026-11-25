@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | Phases 1–4 implemented on branch `generator-core` (2026-11-25). **Pending verification** (skipped per the caller's instruction): the phase-3 local-DB steps — constraint-1 repair, the before/after generation count comparison on `db.sqlite3`, and both frontend button checks. |
+| Status | Phases 1–4 done on branch `generator-core` (2026-11-25), local only. Phase-3 local-DB steps done; only the two generate buttons remain to be clicked by hand in the local frontend (the HTTP responses were checked). |
 | Repo | `schedule_backend`, baseline `93f3205` (code identical to `main` at `a0cea52`), branch `generator-core` (local only) |
 | Source | Architecture review 2026-11-25, candidate 1 ("split the Schedule generator into a placement core + persistence adapter"). Design settled in a grilling session the same day (Q1–Q9 below), then a plan review (rulings A–C). No frontend plan drives this. |
 | Scope | **Local only**, like plan 0001: work and test against the local backend and `db.sqlite3`. Push to `main` deploys, so nothing is pushed or merged without the user's go-ahead. No migration. No frontend change is needed (§5). |
@@ -163,3 +163,4 @@ About 3–4½ working days.
 | 2026-11-25 | `a0cea52` | First draft from the architecture review (candidate 1) and grilling Q1–Q9. |
 | 2026-11-25 | `93f3205` | Plan review. Rulings: A = JSON 500 `generation_failed` raised by the generator, the handler is unchanged; B = cross-semester chain stays a 400, fix local constraint 1 first; C = a fully locked semester is success with `created: 0`. Fixed: the "local data hits (e)" and "constraints valid" claims; the line references for (b), (c), (f); a test for (f); the no-plans test moved to the no-slots case; `semester_id` checks; locked lessons on unavailable slots; only active constraints are validated; the three "as today" details (latest leader lesson, room tie-break, constraint scope); the compare procedure; factories. |
 | 2026-11-25 | `a6dcd6b` | Phases 1–4 implemented on `generator-core`; phase-3 local-DB comparison and frontend button checks pending verification. |
+| 2026-11-25 | `9cd7837` | Verification. Local constraint 1 deactivated (`is_active=False`, backup `db.sqlite3.bak-2026-11-25-constraint1`). Counts on `db.sqlite3.bak-2026-11-25-gen-compare`, placed / unassigned: semester 1 old 170 / 124 → new 175 / 119 (fix a); semester 4 old 959 / 96 → new 959 / 96. HTTP: `semester_id` 1 → 200 success; `"abc"` and missing → 400 `semester_required`; 9999 → 404 `not_found`; all JSON. DB restored after each run. |
