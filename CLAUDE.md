@@ -23,7 +23,7 @@ The virtualenv is `.venv` (Python 3.14), not `venv` as the README says.
 - `api/models|serializers|views/`: split by domain (groups, rooms, schedule, study_plans, subjects, teachers).
 - `api/urls.py`: DRF router. Route names are snake_case (`room_types`, `study_plans`, `class_types`, `semester_constraints`); `class-types` is kept only as a legacy alias. Keep new routes snake_case to match what the frontend calls.
 - `api/filters.py`: django-filter `FilterSet`s (e.g. `LessonFilter`).
-- `api/services/`: schedule generator and study-plan logic.
+- `api/services/`: schedule generator entry point (`generator.py`) and the pure placement core in `scheduling/` (`snapshot.py`, `ledger.py`, `placement.py`) with its Django adapter.
 - `api/tests/`: `APITestCase` suite with factories in `factories.py`; run `manage.py test api`.
 - `api/exceptions.py`: DRF exception handler (adds `code` to error bodies, protected deletes → 409).
 
