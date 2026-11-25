@@ -1,13 +1,10 @@
-"""Invariant and known-bug tests for schedule generation through the HTTP API.
+"""Invariant and regression tests for schedule generation through the HTTP API.
 
 Every test posts to ``/api/generate-schedule/`` and inspects the stored
-``Lesson`` rows.  The invariant tests must pass on both sides of the
-placement-core refactor (plan 0002).  The known-bug tests are decorated with
-``expectedFailure`` until phase 3 fixes the bugs; they must fail on the
-current generator so the suite stays green.
+``Lesson`` rows.  The invariant tests cover the placement contract; the
+``GeneratorKnownBugTests`` class guards the bugs fixed by plan 0002 phase 3.
 """
 
-import unittest
 from collections import defaultdict
 from datetime import date
 
@@ -423,7 +420,7 @@ class GeneratorInvariantTests(APITestCase):
 
 
 class GeneratorKnownBugTests(APITestCase):
-    """Bugs fixed in plan 0002 phase 3; each test fails on the current generator."""
+    """Regression tests for the bugs fixed in plan 0002 phase 3."""
 
     def generate(self, semester):
         return self.client.post(
@@ -441,7 +438,6 @@ class GeneratorKnownBugTests(APITestCase):
             make_room(title='Л-40', capacity=40, room_type=lecture_type),
         ]
 
-    @unittest.expectedFailure
     def test_bug_a_room_daily_limit_counts_once(self):
         semester = semester_with_slots(start=MONDAY, end=MONDAY, periods=3)
 
@@ -464,7 +460,6 @@ class GeneratorKnownBugTests(APITestCase):
         for lesson in lessons:
             self.assertEqual(lesson.time_slot.date, MONDAY)
 
-    @unittest.expectedFailure
     def test_bug_b_unplaced_locked_lesson(self):
         semester = semester_with_slots(start=MONDAY, end=MONDAY, periods=3)
 
@@ -514,7 +509,6 @@ class GeneratorKnownBugTests(APITestCase):
             'generation did not place the second plan',
         )
 
-    @unittest.expectedFailure
     def test_bug_c_no_available_slots_400(self):
         semester = semester_with_slots()
 
@@ -540,7 +534,6 @@ class GeneratorKnownBugTests(APITestCase):
         self.assertEqual(response.data['code'], 'no_time_slots')
         self.assertTrue(Lesson.objects.filter(pk=lesson.pk).exists())
 
-    @unittest.expectedFailure
     def test_bug_c_no_plans_400(self):
         semester = semester_with_slots()
 
@@ -549,7 +542,6 @@ class GeneratorKnownBugTests(APITestCase):
         self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
         self.assertEqual(response.data['code'], 'no_study_plans')
 
-    @unittest.expectedFailure
     def test_bug_e_follower_follows_all_leaders(self):
         # leader_2's only lesson is locked into the last slot, so no slot can
         # follow it; the follower therefore has to stay unplaced.
@@ -622,7 +614,6 @@ class GeneratorKnownBugTests(APITestCase):
             'follower was placed although not every leader chain can be satisfied',
         )
 
-    @unittest.expectedFailure
     def test_bug_f_missing_time_gap_400(self):
         semester = semester_with_slots()
 
