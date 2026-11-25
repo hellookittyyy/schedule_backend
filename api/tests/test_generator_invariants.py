@@ -370,22 +370,8 @@ class GeneratorInvariantTests(APITestCase):
         make_room(title='Л-60', capacity=60, room_type=lecture_type)
         group = make_group(amount=20)
 
-        exam_type = make_class_type('Екзамен')
-        plan_1 = make_study_plan(
-            semester,
-            subject=make_subject('Екзамен 1'),
-            teacher=make_teacher(name='Т-1'),
-            class_type=exam_type,
-            group=group,
-            amount=2,
-        )
-        plan_2 = make_study_plan(
-            semester,
-            subject=make_subject('Екзамен 2'),
-            teacher=make_teacher(name='Т-2'),
-            class_type=exam_type,
-            group=group,
-            amount=2,
+        plan_1, plan_2 = make_plan_set(
+            semester, group, 2, class_type_name='Екзамен', amount=2
         )
 
         self.assert_success(self.generate(semester))
@@ -462,14 +448,7 @@ class GeneratorKnownBugTests(APITestCase):
         lecture_type = make_room_type('Лекційна')
         room = make_room(title='Л-30', capacity=30, room_type=lecture_type)
         group = make_group(amount=20)
-        plan = make_study_plan(
-            semester,
-            subject=make_subject('Предмет'),
-            teacher=make_teacher(),
-            class_type=make_class_type('Лекція'),
-            group=group,
-            amount=2,
-        )
+        plan = make_plan_set(semester, group, 1, class_type_name='Лекція', amount=2)[0]
         make_constraint(
             semester,
             {'type': 'max_daily_lessons', 'value': 2},
