@@ -229,6 +229,28 @@ class GeneratorInvariantTests(APITestCase):
             blocked = lesson.time_slot.day_of_week == 2 and lesson.time_slot.period_number == 1
             self.assertFalse(blocked)
 
+    def test_group_daily_limit_scope_end_to_end(self):
+        semester = semester_with_slots(start=MONDAY, end=MONDAY, periods=3)
+
+        lecture_type = make_room_type('Лекційна')
+        make_room(title='Л-30', capacity=30, room_type=lecture_type)
+        group = make_group(amount=20)
+        make_plan_set(semester, group, 2, amount=1)
+        make_constraint(
+            semester,
+            {'type': 'max_daily_lessons', 'value': 1},
+            group=group,
+        )
+
+        response = self.generate(semester)
+
+        self.assert_success(response)
+        self.assertEqual(response.data['created'], 1)
+        self.assertEqual(response.data['unassigned'], 1)
+        lessons = placed_lessons(semester)
+        self.assertEqual(len(lessons), 1)
+        self.assertEqual(lessons[0].time_slot.date, MONDAY)
+
     def test_room_type_and_capacity(self):
         semester = semester_with_slots(end=TWO_WEEKS_END)
 
@@ -444,7 +466,7 @@ class GeneratorKnownBugTests(APITestCase):
         lecture_type = make_room_type('Лекційна')
         room = make_room(title='Л-30', capacity=30, room_type=lecture_type)
         group = make_group(amount=20)
-        plan = make_plan_set(semester, group, 1, class_type_name='Лекція', amount=2)[0]
+        plan = make_plan_set(semester, group, 1, class_type_name='Лекція', amount=3)[0]
         make_constraint(
             semester,
             {'type': 'max_daily_lessons', 'value': 2},
@@ -455,6 +477,7 @@ class GeneratorKnownBugTests(APITestCase):
 
         self.assert_success(response)
         self.assertEqual(response.data['created'], 2)
+        self.assertEqual(response.data['unassigned'], 1)
         lessons = list(Lesson.objects.filter(study_plan=plan, time_slot__isnull=False))
         self.assertEqual(len(lessons), 2)
         for lesson in lessons:
