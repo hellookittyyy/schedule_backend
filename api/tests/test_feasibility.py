@@ -289,6 +289,20 @@ class FeasibilityCheckTests(SimpleTestCase):
             ["block", "block", "block", "warn"],
         )
 
+    def test_issues_of_one_code_are_sorted_by_entity_id(self):
+        plans = [
+            make_plan(1, teacher_id=2, group_ids=(), remaining=2),
+            make_plan(2, teacher_id=1, group_ids=(), remaining=2),
+        ]
+        issues = check(
+            make_snapshot(plans, [make_slot(1)], [make_room_spec(1, capacity=30)])
+        )
+        teacher_issues = issues_of(issues, "teacher_overload")
+        self.assertEqual(
+            [issue.entity["id"] for issue in teacher_issues], [1, 2]
+        )
+        self.assertEqual(codes(issues), ["teacher_overload", "teacher_overload"])
+
     def test_names_are_used_and_missing_entities_fall_back_to_id(self):
         plan = make_plan(1, teacher_id=1, group_id=5, remaining=2)
         snapshot = make_snapshot(
