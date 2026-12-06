@@ -413,6 +413,49 @@ Adapter/API tests (factories from `api/tests/factories.py`):
 
 **Order and commits:** T1 (`feat(scheduling): feasibility check`), T2+T3 (`feat(api): semester feasibility endpoint`), T4 (`test: ...`), T5 (`docs: ...`). T4's pure part can start once T1 exists.
 
+## 6d. Phase 4 — executable tasks (docs only)
+
+Baseline: phase 3 done (`a754f0c`), 156 tests OK. **No code changes in this phase**: only the four files below.
+
+**Verify command** (Git Bash, repo root):
+1. `git diff --stat a754f0c..HEAD` lists only `GLOSSARY.md`, `CLAUDE.md`, `README.md`, `docs/plans/0003-p0-access-and-lesson-integrity.md`.
+2. `PYTHONUTF8=1 .venv/Scripts/python.exe manage.py test api` → `OK`, 156 tests (unchanged).
+3. Every route, field, code and command named in the new text exists: grep each one in `api/` (routes in `api/urls.py` / `@action`s in `api/views/`, codes in `api/services/scheduling/` and `api/exceptions.py`, settings in `config/settings.py`). Report the greps.
+
+**Rules:** docs follow the existing style of each file (GLOSSARY: `**Term**:` line, one-sentence definition, optional `_Avoid_:` line; CLAUDE.md: English, short bullets; README: Ukrainian, numbered steps). Describe what the code does today; no plans or promises. Commit by explicit path, `docs: ...`, **no `Co-Authored-By` or other attribution lines**. Never push. Do not touch `db.sqlite3`, `.env`, `staticfiles/`, any code or test file, any frontend file.
+
+#### T1 — `GLOSSARY.md`: new section `## Checks` at the end
+
+Terms, each defined from the code (`ledger.py` `Violation`, `lesson_rules.py`, `feasibility.py`, `api/permissions.py`):
+- **Staff user** — a user with `is_staff`; the only one who may change data through the API; everyone may read. _Avoid_: admin (alone), editor.
+- **Conflict** — a violation that makes a placement impossible (teacher, group, stream or room already busy; wrong room type or too small; slot unavailable or in another semester; no free room; locked lesson); always refused. _Avoid_: clash, collision.
+- **Constraint violation** — a placement that breaks a semester constraint (day off, time block, daily maximum, chain order, one exam per day); refused unless the staff user confirms it. _Avoid_: soft conflict, warning.
+- **Override** — confirming a constraint violation on a manual move (`confirm_constraints`); never applies to conflicts.
+- **Slot report** — for one lesson, every available slot of its semester marked free, constraint or conflict, with the reasons and a count per reason; explains why a lesson is unplaced.
+- **Feasibility issue** — a reason found before generation why the semester's data cannot be placed in full (a teacher or group with more lessons than usable slots, a study plan no room can hold) or may be hard to place (a room type with fewer room-slots than lessons). _Avoid_: error, validation error.
+Add one sentence under **Chain** (existing term, do not change its definition): on a manual move only the follower is checked, and any placed leader lesson that fits the gap satisfies it.
+
+#### T2 — `CLAUDE.md`
+
+- «Run locally»: change the `runserver` and `test` lines to show `$env:PYTHONUTF8 = "1"` set first (PowerShell), and add one bullet: Windows consoles are cp1252, so anything printing Cyrillic (tests, `shell -c`, the generator log) needs `PYTHONUTF8=1` (Git Bash: `PYTHONUTF8=1 .venv/Scripts/python.exe ...`).
+- «Layout»: add `feasibility.py` (pre-generation check) and `lesson_rules.py` (checks for one lesson move, slot report) to the `api/services/` line.
+- «Auth»: one bullet: the frontend stores the token in `localStorage['schedule.auth']` and sends it on every request; a 401 on an admin page sends the user to `/admin/login/`.
+- Do not duplicate the existing «API contract rules» bullets.
+
+#### T3 — `README.md` (Ukrainian)
+
+- Step 2: note that on this project the folder is `.venv` (Windows: `.venv\Scripts\activate`); keep the existing commands.
+- Insert step **3.1 «Міграції та користувач»** after step 3: `python manage.py migrate`, then `python manage.py createsuperuser`; one sentence that changing data (адмінка сайту) вимагає входу користувача зі статусом staff, читання розкладу — публічне.
+- Step 1.1: one sentence that `.env.example` contains production values; for local work set `DEBUG=True` and `CORS_ALLOWED_ORIGINS=http://localhost:5500,http://127.0.0.1:5500`.
+- Step 4: add that on Windows Cyrillic output needs `set PYTHONUTF8=1` (cmd) before running.
+
+#### T4 — this plan
+
+- Header Status → «Phases 1–4 implemented on `p0-fixes`; not deployed (§7).»
+- Revision log row: `| 2026-12-06 | a754f0c | Phase 4 docs. |`
+
+**Order and commits:** one commit per task (`docs(glossary): ...`, `docs: ...`, `docs(readme): ...`, `docs(plan): ...`). T1–T3 are independent.
+
 ## 7. Deploy order (needs the user's go-ahead)
 
 Production is old (plan 0001 scope) and will get plans 0001–0003 at once. Order: create the production superuser and set `.env` (`DEBUG=False`, real `SECRET_KEY`, `CORS_ALLOWED_ORIGINS=https://schedule.velab.space`) → merge backend → merge frontend the same hour. Between the two merges the old production admin cannot save (401); the public page keeps working.
