@@ -15,3 +15,14 @@ db.sqlite3
 
 static/
 staticfiles/
+
+# Local only: virtualenv, tool configs, DB backups, one-off scripts (never commit these)
+.venv/
+.claude/
+.vscode/
+*.pyc
+db.sqlite3.bak-*
+*.bak
+.DS_Store
+Thumbs.db
+populate_slugs.py
