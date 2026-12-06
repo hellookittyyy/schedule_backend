@@ -128,22 +128,28 @@ class SemesterEditTests(StaffAPITestCase):
         self.assertEqual(Lesson.objects.count(), 1)
         self.assertEqual(Lesson.objects.get().time_slot_id, slot.pk)
 
-    def test_put_config_non_slot_key_keeps_lessons_and_slots(self):
+    def test_put_added_holiday_with_lessons_conflicts(self):
         semester = self.make_semester_with_slots()
         plan = self.make_plan(semester)
         slot = semester.timeslots.first()
         make_lesson(plan, time_slot=slot)
         slots_before = self.slot_ids(semester)
+        lessons_before = self.lesson_state()
+        config_before = semester.configuration
 
         config = base_config()
         config['dates_excluded'] = ['2026-09-02']
         payload = self.full_payload(semester, generation_config=config)
         response = self.client.put(f'/api/semesters/{semester.pk}/', payload, format='json')
 
-        self.assertEqual(response.status_code, 200, response.content)
+        self.assertEqual(response.status_code, 409, response.content)
+        self.assertEqual(response.data['code'], 'schedule_exists')
+        self.assertTrue(response.data['detail'])
+
         semester.refresh_from_db()
-        self.assertEqual(semester.configuration.get('dates_excluded'), ['2026-09-02'])
+        self.assertEqual(semester.configuration, config_before)
         self.assertEqual(self.slot_ids(semester), slots_before)
+        self.assertEqual(self.lesson_state(), lessons_before)
         self.assertEqual(Lesson.objects.count(), 1)
         self.assertEqual(Lesson.objects.get().time_slot_id, slot.pk)
 

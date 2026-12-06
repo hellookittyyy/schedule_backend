@@ -1,7 +1,13 @@
 from django.db import transaction
 from rest_framework import serializers
-from api.exceptions import ScheduleExists, LessonConflict, ConstraintViolation
+from api.exceptions import (
+    ScheduleExists,
+    LessonConflict,
+    ConstraintViolation,
+    InvalidCalendar,
+)
 from api.models import Semester, TimeSlot, SemesterConstraint, Lesson, StudyPlan, Room
+from api.services.calendar import slot_inputs, validate_config
 from api.services.scheduling.ledger import CONFLICT, CONSTRAINT, Violation
 from api.services.scheduling.lesson_rules import check_move
 
@@ -34,14 +40,6 @@ class StudyPlanDepthSerializer(serializers.ModelSerializer):
         ]
 
 
-def normalize_semester_config(config):
-    """Return ``(time_schedule, weekends)`` from a semester configuration dict."""
-    config = config or {}
-    if 'generation_config' in config:
-        config = config['generation_config'] or {}
-    return config.get('time_schedule') or [], config.get('weekends') or []
-
-
 class SemesterSerializer(serializers.ModelSerializer):
     generation_config = serializers.JSONField(write_only=True, required=False)
     confirm_schedule_deletion = serializers.BooleanField(write_only=True, required=False, default=False)
@@ -53,6 +51,26 @@ class SemesterSerializer(serializers.ModelSerializer):
             'generation_config', 'confirm_schedule_deletion', 'is_current',
         ]
         read_only_fields = ['configuration']
+
+    def validate(self, attrs):
+        instance = self.instance
+        changed_keys = {'generation_config', 'start_date', 'end_date'} & attrs.keys()
+        if instance is not None and not changed_keys:
+            return attrs
+
+        if 'generation_config' in attrs:
+            config = attrs['generation_config']
+        elif instance is not None:
+            config = instance.configuration
+        else:
+            config = {}
+        start_date = attrs.get('start_date', instance.start_date if instance else None)
+        end_date = attrs.get('end_date', instance.end_date if instance else None)
+
+        errors = validate_config(config, start_date, end_date)
+        if errors:
+            raise InvalidCalendar(errors)
+        return attrs
 
     def create(self, validated_data):
         validated_data.pop('confirm_schedule_deletion', False)
@@ -67,18 +85,16 @@ class SemesterSerializer(serializers.ModelSerializer):
         return semester
 
     def _slot_inputs(self, instance, validated_data, config, has_config):
-        """Slot-affecting inputs: dates plus the normalised schedule/weekends."""
+        """Slot-affecting inputs: dates plus the normalised calendar keys."""
         if has_config:
             new_config = config
         else:
             new_config = instance.configuration
 
-        time_schedule, weekends = normalize_semester_config(new_config)
         return (
             validated_data.get('start_date', instance.start_date),
             validated_data.get('end_date', instance.end_date),
-            time_schedule,
-            weekends,
+            slot_inputs(new_config),
         )
 
     def update(self, instance, validated_data):
@@ -86,8 +102,11 @@ class SemesterSerializer(serializers.ModelSerializer):
         has_config = 'generation_config' in validated_data
         config = validated_data.pop('generation_config', None)
 
-        time_schedule, weekends = normalize_semester_config(instance.configuration)
-        old_inputs = (instance.start_date, instance.end_date, time_schedule, weekends)
+        old_inputs = (
+            instance.start_date,
+            instance.end_date,
+            slot_inputs(instance.configuration),
+        )
         new_inputs = self._slot_inputs(instance, validated_data, config, has_config)
         resync = old_inputs != new_inputs
 
