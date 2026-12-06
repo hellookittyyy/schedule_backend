@@ -63,6 +63,8 @@ def exception_handler(exc, context):
                 code = None
             if isinstance(code, str):
                 data["code"] = code
+        if getattr(exc, "violations", None) is not None and isinstance(data, dict):
+            data["violations"] = exc.violations
         return response
 
     if isinstance(exc, (ProtectedError, RestrictedError)):
@@ -75,3 +77,21 @@ class ScheduleExists(APIException):
     status_code = 409
     default_detail = "Розклад вже існує. Підтвердіть видалення розкладу."
     default_code = "schedule_exists"
+
+
+class LessonConflict(APIException):
+    status_code = 409
+    default_code = "lesson_conflict"
+
+    def __init__(self, violations):
+        self.violations = [violation.as_dict() for violation in violations]
+        super().__init__("; ".join(violation.detail for violation in violations))
+
+
+class ConstraintViolation(APIException):
+    status_code = 409
+    default_code = "constraint_violation"
+
+    def __init__(self, violations):
+        self.violations = [violation.as_dict() for violation in violations]
+        super().__init__("; ".join(violation.detail for violation in violations))

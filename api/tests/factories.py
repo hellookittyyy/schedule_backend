@@ -12,6 +12,7 @@ from api.models import (
     Stream,
     StudyPlan,
     Subject,
+    SemesterConstraint,
     Teacher,
 )
 
@@ -117,4 +118,25 @@ def make_lesson(study_plan, time_slot=None, room=None, is_locked=False):
         time_slot=time_slot,
         room=room,
         is_locked=is_locked,
+    )
+
+
+def make_constraint(
+    semester,
+    configuration,
+    *,
+    teacher=None,
+    group=None,
+    stream=None,
+    room=None,
+    is_active=True,
+):
+    return SemesterConstraint.objects.create(
+        semester=semester,
+        configuration=configuration,
+        teacher=teacher,
+        group=group,
+        stream=stream,
+        room=room,
+        is_active=is_active,
     )

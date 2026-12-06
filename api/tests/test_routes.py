@@ -1,14 +1,15 @@
 """Перевіряє маршрути типів занять і порожній `semesters/current`."""
 
 from rest_framework import status
-from rest_framework.test import APITestCase
 
 from api.models import Semester
+from api.tests.base import StaffAPITestCase
 from api.tests.factories import make_class_type
 
 
-class ClassTypeRoutesTests(APITestCase):
+class ClassTypeRoutesTests(StaffAPITestCase):
     def setUp(self):
+        super().setUp()
         self.class_type = make_class_type(name='Консультація')
 
     def test_snake_case_route_returns_seeded_and_created_types(self):
@@ -29,7 +30,7 @@ class ClassTypeRoutesTests(APITestCase):
         self.assertEqual(kebab.json(), snake.json())
 
 
-class SemesterCurrentEmptyTests(APITestCase):
+class SemesterCurrentEmptyTests(StaffAPITestCase):
     def test_current_semester_with_empty_db_is_json_404(self):
         self.assertFalse(Semester.objects.exists())
 

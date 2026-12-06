@@ -1,8 +1,7 @@
 """Protected deletes answer 409 JSON, and error bodies carry a machine code."""
 
-from rest_framework.test import APITestCase
-
 from api.models import ClassType, Group, RoomType, Stream
+from api.tests.base import StaffAPITestCase
 from api.tests.factories import (
     make_class_type,
     make_group,
@@ -14,7 +13,7 @@ from api.tests.factories import (
 )
 
 
-class ProtectedDeleteTests(APITestCase):
+class ProtectedDeleteTests(StaffAPITestCase):
     def assert_json_409(self, response):
         self.assertEqual(response.status_code, 409, response.content)
         self.assertTrue(response["Content-Type"].startswith("application/json"))
