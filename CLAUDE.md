@@ -17,6 +17,13 @@ The virtualenv is `.venv` (Python 3.14), not `venv` as the README says.
 - Database: SQLite `db.sqlite3` (git-ignored). Back it up before migrations or destructive commands, e.g. `db.sqlite3.bak-<date>-<reason>`.
 - Management commands in `api/management/commands/`: `populate_db`, `populate_exams`, `fix_timeslots`, `inspect_db`.
 
+## Auth
+
+- Writes need a staff user's token, sent as `Authorization: Token <key>`; reads are public (`IsStaffOrReadOnly`, `api/permissions.py`).
+- Login: `POST /api/auth/login/` (`{username, password}` → token + user); also `/api/auth/logout/` and `/api/auth/me/`.
+- Local staff user: `.venv\Scripts\python.exe manage.py createsuperuser`; run `manage.py migrate` once for the `authtoken` table.
+- Local `.env` must set `DEBUG=True` and `CORS_ALLOWED_ORIGINS=http://localhost:5500,http://127.0.0.1:5500` (`DEBUG=False` with the placeholder `SECRET_KEY` now raises `ImproperlyConfigured` at startup).
+
 ## Layout
 
 - `config/`: settings, root URLs (`/admin/`, `/api/`).
