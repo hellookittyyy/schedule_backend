@@ -654,3 +654,320 @@ class PlacementAccountingTests(SimpleTestCase):
         self.assertEqual(result.placed, [])
         self.assertEqual(result.unassigned, [])
         self.assertEqual(result.logs, [])
+
+
+class ViolationsTests(SimpleTestCase):
+    def test_fits_matches_violations_on_seeded_data(self):
+        import random
+
+        rnd = random.Random(0)
+        days = (MONDAY, TUESDAY)
+        for case in range(200):
+            slots = [
+                make_slot(index + 1, day=day, period=period)
+                for index, (day, period) in enumerate(
+                    (day, period) for day in days for period in (1, 2)
+                )
+            ]
+            plans = [
+                make_plan(
+                    plan_id,
+                    teacher_id=rnd.randint(1, 3),
+                    group_id=rnd.randint(1, 3),
+                    stream_id=rnd.choice([None, None, 7]),
+                    audience=rnd.randint(5, 40),
+                    room_type_id=rnd.choice([None, 1, 2]),
+                    is_exam=rnd.random() < 0.2,
+                )
+                for plan_id in range(1, 6)
+            ]
+            rooms = [
+                make_room(1, type_id=1, capacity=30),
+                make_room(
+                    2,
+                    type_id=rnd.choice((1, 2)),
+                    capacity=rnd.choice((20, 40)),
+                ),
+            ]
+            day_offs = tuple(
+                DayOff(
+                    rnd.choice(('teacher', 'group', 'stream')),
+                    rnd.randint(1, 3),
+                    (rnd.choice((1, 2, 3)),),
+                )
+                for _ in range(rnd.randint(0, 2))
+            )
+            time_blocks = tuple(
+                TimeBlock(
+                    rnd.choice(('teacher', 'group', 'stream')),
+                    rnd.randint(1, 3),
+                    ((rnd.choice((1, 2)), (rnd.choice((1, 2)),)),),
+                )
+                for _ in range(rnd.randint(0, 2))
+            )
+            max_daily = tuple(
+                MaxDaily(
+                    rnd.choice(('teacher', 'group', 'stream')),
+                    rnd.randint(1, 3),
+                    rnd.randint(1, 4),
+                )
+                for _ in range(rnd.randint(0, 2))
+            )
+            ledger = make_ledger(
+                plans,
+                slots,
+                rooms,
+                daily_limit=rnd.randint(0, 6),
+                day_offs=day_offs,
+                time_blocks=time_blocks,
+                max_daily=max_daily,
+            )
+            for _ in range(rnd.randint(0, 8)):
+                ledger.book(
+                    rnd.choice(plans),
+                    rnd.choice(slots),
+                    rnd.choice((None, rooms[0], rooms[1])),
+                )
+
+            for plan in plans:
+                for slot in slots:
+                    for ignore in (False, True):
+                        with self.subTest(
+                            case=case,
+                            plan=plan.id,
+                            slot=slot.id,
+                            ignore=ignore,
+                        ):
+                            self.assertEqual(
+                                ledger.fits(
+                                    plan,
+                                    slot,
+                                    ignore_daily_balance=ignore,
+                                ),
+                                not ledger.violations(
+                                    plan,
+                                    slot,
+                                    ignore_daily_balance=ignore,
+                                ),
+                            )
+
+    def test_daily_balance_code(self):
+        slot = make_slot(1)
+        plan = make_plan(1, teacher_id=1, group_id=1)
+        ledger = make_ledger([plan], [slot], [], daily_limit=0)
+
+        self.assertIn(
+            'daily_balance',
+            [violation.code for violation in ledger.violations(plan, slot)],
+        )
+
+    def test_teacher_busy_code(self):
+        slot = make_slot(1)
+        plan = make_plan(1, teacher_id=1, group_id=1)
+        other = make_plan(2, teacher_id=1, group_id=2)
+        ledger = make_ledger([plan, other], [slot], [])
+        ledger.book(other, slot, None)
+
+        self.assertIn(
+            'teacher_busy',
+            [
+                violation.code
+                for violation in ledger.violations(plan, slot)
+            ],
+        )
+
+    def test_group_busy_code(self):
+        slot = make_slot(1)
+        plan = make_plan(1, teacher_id=1, group_id=1)
+        other = make_plan(2, teacher_id=2, group_id=1)
+        ledger = make_ledger([plan, other], [slot], [])
+        ledger.book(other, slot, None)
+
+        self.assertIn(
+            'group_busy',
+            [
+                violation.code
+                for violation in ledger.violations(plan, slot)
+            ],
+        )
+
+    def test_stream_busy_code(self):
+        slot = make_slot(1)
+        plan = make_plan(
+            1, teacher_id=1, stream_id=9, group_ids=()
+        )
+        other = make_plan(
+            2, teacher_id=2, stream_id=9, group_ids=()
+        )
+        ledger = make_ledger([plan, other], [slot], [])
+        ledger.book(other, slot, None)
+
+        self.assertIn(
+            'stream_busy',
+            [
+                violation.code
+                for violation in ledger.violations(plan, slot)
+            ],
+        )
+
+    def test_day_off_code(self):
+        slot = make_slot(1)
+        plan = make_plan(1, teacher_id=1, group_id=1)
+        ledger = make_ledger(
+            [plan],
+            [slot],
+            [],
+            day_offs=(DayOff('teacher', 1, (slot.weekday,)),),
+        )
+
+        self.assertIn(
+            'day_off',
+            [
+                violation.code
+                for violation in ledger.violations(plan, slot)
+            ],
+        )
+
+    def test_time_block_code(self):
+        slot = make_slot(1)
+        plan = make_plan(1, teacher_id=1, group_id=1)
+        ledger = make_ledger(
+            [plan],
+            [slot],
+            [],
+            time_blocks=(
+                TimeBlock('group', 1, ((slot.weekday, (slot.period,)),)),
+            ),
+        )
+
+        self.assertIn(
+            'time_block',
+            [
+                violation.code
+                for violation in ledger.violations(plan, slot)
+            ],
+        )
+
+    def test_max_daily_code(self):
+        early = make_slot(1, period=1)
+        late = make_slot(2, period=2)
+        plan = make_plan(1, teacher_id=1, group_id=1)
+        other = make_plan(2, teacher_id=1, group_id=2)
+        ledger = make_ledger(
+            [plan, other],
+            [early, late],
+            [],
+            max_daily=(MaxDaily('teacher', 1, 1),),
+        )
+        ledger.book(other, late, None)
+
+        self.assertIn(
+            'max_daily',
+            [
+                violation.code
+                for violation in ledger.violations(plan, early)
+            ],
+        )
+
+    def test_chain_order_code(self):
+        leader_slot = make_slot(1, period=1)
+        target = make_slot(3, period=3)
+        leader = make_plan(1, teacher_id=1, group_id=1)
+        follower = make_plan(2, teacher_id=2, group_id=2)
+        ledger = make_ledger(
+            [leader, follower],
+            [leader_slot, target],
+            [],
+            chains=(Chain(1, 2, 1),),
+        )
+        ledger.book(leader, leader_slot, None)
+
+        self.assertIn(
+            'chain_order',
+            [
+                violation.code
+                for violation in ledger.violations(follower, target)
+            ],
+        )
+
+    def test_exam_per_day_code(self):
+        early = make_slot(1, period=1)
+        late = make_slot(2, period=2)
+        plan = make_plan(1, teacher_id=1, group_id=1, is_exam=True)
+        other = make_plan(2, teacher_id=2, group_id=1, is_exam=True)
+        ledger = make_ledger([plan, other], [early, late], [])
+        ledger.book(other, late, None)
+
+        self.assertIn(
+            'exam_per_day',
+            [
+                violation.code
+                for violation in ledger.violations(plan, early)
+            ],
+        )
+
+    def test_room_type_code(self):
+        slot = make_slot(1)
+        plan = make_plan(1, group_id=1, room_type_id=1)
+        room = make_room(1, type_id=2)
+        ledger = make_ledger([plan], [slot], [room])
+
+        self.assertIn(
+            'room_type',
+            [
+                violation.code
+                for violation in ledger.room_violations(plan, room, slot)
+            ],
+        )
+
+    def test_room_capacity_code(self):
+        slot = make_slot(1)
+        plan = make_plan(1, group_id=1, audience=50)
+        room = make_room(1, capacity=30)
+        ledger = make_ledger([plan], [slot], [room])
+
+        self.assertIn(
+            'room_capacity',
+            [
+                violation.code
+                for violation in ledger.room_violations(plan, room, slot)
+            ],
+        )
+
+    def test_room_busy_code(self):
+        slot = make_slot(1)
+        plan = make_plan(1, group_id=1, audience=10)
+        other = make_plan(2, group_id=2)
+        room = make_room(1)
+        ledger = make_ledger([plan, other], [slot], [room])
+        ledger.book(other, slot, room)
+
+        self.assertIn(
+            'room_busy',
+            [
+                violation.code
+                for violation in ledger.room_violations(plan, room, slot)
+            ],
+        )
+
+    def test_room_scoped_max_daily_code(self):
+        early = make_slot(1, period=1)
+        late = make_slot(2, period=2)
+        plan = make_plan(1, group_id=1, audience=10)
+        other = make_plan(2, group_id=2)
+        room = make_room(1)
+        ledger = make_ledger(
+            [plan, other],
+            [early, late],
+            [room],
+            max_daily=(MaxDaily('room', 1, 1),),
+        )
+        ledger.book(other, early, room)
+
+        self.assertIn(
+            'max_daily',
+            [
+                violation.code
+                for violation in ledger.room_violations(plan, room, late)
+            ],
+        )
