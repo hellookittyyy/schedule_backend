@@ -39,6 +39,7 @@ The virtualenv is `.venv` (Python 3.14), not `venv` as the README says.
 The frontend (`../schedule_frontend/assets/js/api.js`) depends on this API. Changes should **add** fields, routes or filters; never rename or remove anything the frontend uses without changing the frontend in the same piece of work. Errors must be JSON (DRF style `{"detail": ...}`), never Django's HTML error page: the frontend treats an HTML response as a broken route.
 
 - Lesson writes are checked against the same occupancy ledger the generator uses. Conflicts → 409 `lesson_conflict`; constraint violations → 409 `constraint_violation`. Both bodies carry `violations: [{code, level, detail}]` (`detail` in Ukrainian).
+- `GET /api/semesters/{id}/feasibility/` → `{semester, issues: [{code, severity, entity: {type, id, name}, detail, numbers}]}`. `block` issues mean generation cannot place everything; the generate response carries the same `issues` (plan 0003).
 - `confirm_constraints: true` in the body overrides constraint-level violations only; conflicts are always refused.
 - `GET /api/lessons/{id}/slots/` returns per-slot `status`/`room`/`codes` and a `summary` count map (why a lesson is unplaced).
 - `study_plan` cannot change on update (400). `time_slot: null` unplaces the lesson and clears the room. A locked lesson must be unlocked before it can be moved (409 `lesson_locked`).
