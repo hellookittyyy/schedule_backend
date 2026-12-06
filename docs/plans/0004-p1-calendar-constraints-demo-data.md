@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | Approved 2026-12-06; delegated to omp (§9), in progress on `p1-fixes`. |
+| Status | Phases 1–3 implemented on p1-fixes, not deployed. |
 | Repo | `schedule_backend`. Baseline `26698bc` (branch `p0-fixes`, plan 0003 done, not deployed). New branch `p1-fixes`: from `main` if plan 0003 is deployed first (§6 phase 0), otherwise from `p0-fixes`. |
 | Source | Coursework roadmap 2026-12-06, P1 items 2, 3 and 5 (item 1 is plan 0003 §7, item 4 is frontend only). The frontend half is [`schedule_frontend/docs/plans/0004-p1-calendar-constraints-banner.md`](../../../schedule_frontend/docs/plans/0004-p1-calendar-constraints-banner.md). |
 | Scope | **Local only** until the user's go-ahead. No model change, no migration. Contract changes are additive except that invalid semester configs and invalid constraints, accepted today, become 400. |

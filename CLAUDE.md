@@ -17,7 +17,11 @@ $env:PYTHONUTF8 = "1"
 - Settings come from `.env` (loaded by `python-dotenv`); `.env.example` holds the **production** values, so don't copy it as-is for local work.
 - Database: SQLite `db.sqlite3` (git-ignored). Back it up before migrations or destructive commands, e.g. `db.sqlite3.bak-<date>-<reason>`.
 - Windows consoles are cp1252, so anything printing Cyrillic (tests, `shell -c`, the generator log) needs `PYTHONUTF8=1`; in Git Bash use `PYTHONUTF8=1 .venv/Scripts/python.exe ...`.
-- Management commands in `api/management/commands/`: `populate_db`, `populate_exams`, `fix_timeslots`, `inspect_db`.
+- Management commands in `api/management/commands/`.
+  - `seed_demo`: reproducible demo dataset. Flags `--size small|medium|large`, `--seed` (default 1), `--reset`, `--generate`. `--reset` deletes only rows whose name starts with «Демо» — plans, constraints, semesters, streams, groups, teachers, subjects, rooms, room types, class types.
+  - `check_constraints`: read-only; lists constraints the generator would refuse, exit code 1.
+  - `fix_timeslots`, `inspect_db`: slot repair and DB inspection helpers.
+  - Legacy: `populate_db`, `populate_exams` rely on hard-coded ids and prompts; use `seed_demo` instead.
 
 ## Auth
 
@@ -45,6 +49,8 @@ The frontend (`../schedule_frontend/assets/js/api.js`) depends on this API. Chan
 - `GET /api/semesters/{id}/feasibility/` → `{semester, issues: [{code, severity, entity: {type, id, name}, detail, numbers}]}`. `block` issues mean generation cannot place everything; the generate response carries the same `issues` (plan 0003).
 - `confirm_constraints: true` in the body overrides constraint-level violations only; conflicts are always refused.
 - `GET /api/lessons/{id}/slots/` returns per-slot `status`/`room`/`codes` and a `summary` count map (why a lesson is unplaced).
+- Semester writes with an invalid calendar → 400 `invalid_calendar` with `errors: [{field, detail}]` (detail in Ukrainian). The four calendar keys: `dates_excluded` / `dates_included` are lists of `YYYY-MM-DD` inside the semester (no slots on a holiday; slots on a listed weekend day, which keeps its real weekday); `day_time_excluded` is `{"Monday": [4]}` (periods 1-based, blocked every such weekday); `date_time_excluded` is `{"2026-03-09": [3, 4]}` (blocked on that date only). A date in both lists, an unknown weekday, a period outside `1..len(time_schedule)`, a date outside the semester, a malformed date or a `time_schedule` row with `end <= start` is invalid. Blocked slots are kept with `is_available=false`.
+- Constraint writes are parsed with the same rules as generation → 400 `invalid_constraint` (same `detail`). Validation runs for active and inactive constraints alike; an unfinished chain (no plans chosen yet) passes.
 - `study_plan` cannot change on update (400). `time_slot: null` unplaces the lesson and clears the room. A locked lesson must be unlocked before it can be moved (409 `lesson_locked`).
 
 ## Git and deploy

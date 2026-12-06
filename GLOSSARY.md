@@ -11,6 +11,15 @@ A dated term with its own daily period timetable and weekends, inside which all 
 One numbered period on one date of a semester.
 _Avoid_: pair (as a slot), period (alone)
 
+**Holiday**:
+A date of the semester with no time slots.
+
+**Extra working day**:
+A weekend date that gets time slots and keeps its real weekday.
+
+**Blocked period**:
+A time slot kept but unavailable for planning, either weekly or on one date.
+
 **Study plan**:
 The requirement that one group or one stream has a given number of classes of one subject and class type with one teacher in a semester.
 _Avoid_: plan item, course load
