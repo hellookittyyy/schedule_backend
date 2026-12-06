@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | Phases 1–3 implemented on `p0-fixes`. |
+| Status | Phases 1–4 implemented on `p0-fixes`; not deployed (§7). |
 | Repo | `schedule_backend`, baseline `dac7f5b` (branch `generator-core`, local only). New branch `p0-fixes` cut from `generator-core`, because phases 2–3 reuse its placement core. |
 | Source | Coursework gap analysis 2026-12-06 (last year's paper vs the code), the three P0 items. This is the lead plan; the frontend half is [`schedule_frontend/docs/plans/0003-p0-login-and-checked-moves.md`](../../../schedule_frontend/docs/plans/0003-p0-login-and-checked-moves.md). |
 | Scope | **Local only** until the user's go-ahead. Phase 1 changes the contract for every write, so backend phase 1 and frontend phase 1 ship to production **together** (§7). |
@@ -476,3 +476,4 @@ Production is old (plan 0001 scope) and will get plans 0001–0003 at once. Orde
 |---|---|---|
 | 2026-12-06 | `dac7f5b` | First draft from the coursework gap analysis and a read-only diagnosis of the local DB. |
 | 2026-12-06 | `cd759e2` | §6c phase 3 executable tasks (feasibility). |
+| 2026-12-06 | a754f0c | Phase 4 docs. |
