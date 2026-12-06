@@ -7,6 +7,7 @@ Django + Django REST Framework API for the schedule system. The frontend lives i
 The virtualenv is `.venv` (Python 3.14), not `venv` as the README says.
 
 ```powershell
+$env:PYTHONUTF8 = "1"
 .venv\Scripts\python.exe manage.py runserver 127.0.0.1:8000
 .venv\Scripts\python.exe manage.py migrate
 .venv\Scripts\python.exe manage.py test api
@@ -15,6 +16,7 @@ The virtualenv is `.venv` (Python 3.14), not `venv` as the README says.
 - API root: `http://127.0.0.1:8000/api/`; Django admin: `/admin/`.
 - Settings come from `.env` (loaded by `python-dotenv`); `.env.example` holds the **production** values, so don't copy it as-is for local work.
 - Database: SQLite `db.sqlite3` (git-ignored). Back it up before migrations or destructive commands, e.g. `db.sqlite3.bak-<date>-<reason>`.
+- Windows consoles are cp1252, so anything printing Cyrillic (tests, `shell -c`, the generator log) needs `PYTHONUTF8=1`; in Git Bash use `PYTHONUTF8=1 .venv/Scripts/python.exe ...`.
 - Management commands in `api/management/commands/`: `populate_db`, `populate_exams`, `fix_timeslots`, `inspect_db`.
 
 ## Auth
@@ -23,6 +25,7 @@ The virtualenv is `.venv` (Python 3.14), not `venv` as the README says.
 - Login: `POST /api/auth/login/` (`{username, password}` → token + user); also `/api/auth/logout/` and `/api/auth/me/`.
 - Local staff user: `.venv\Scripts\python.exe manage.py createsuperuser`; run `manage.py migrate` once for the `authtoken` table.
 - Local `.env` must set `DEBUG=True` and `CORS_ALLOWED_ORIGINS=http://localhost:5500,http://127.0.0.1:5500` (`DEBUG=False` with the placeholder `SECRET_KEY` now raises `ImproperlyConfigured` at startup).
+- The frontend stores the token in `localStorage['schedule.auth']` and sends it on every request; a 401 on an admin page sends the user to `/admin/login/`.
 
 ## Layout
 
@@ -30,7 +33,7 @@ The virtualenv is `.venv` (Python 3.14), not `venv` as the README says.
 - `api/models|serializers|views/`: split by domain (groups, rooms, schedule, study_plans, subjects, teachers).
 - `api/urls.py`: DRF router. Route names are snake_case (`room_types`, `study_plans`, `class_types`, `semester_constraints`); `class-types` is kept only as a legacy alias. Keep new routes snake_case to match what the frontend calls.
 - `api/filters.py`: django-filter `FilterSet`s (e.g. `LessonFilter`).
-- `api/services/`: schedule generator entry point (`generator.py`) and the pure placement core in `scheduling/` (`snapshot.py`, `ledger.py`, `placement.py`) with its Django adapter.
+- `api/services/`: schedule generator entry point (`generator.py`) and the pure placement core in `scheduling/` (`snapshot.py`, `ledger.py`, `placement.py`) with its Django adapter; `scheduling/feasibility.py` (pre-generation check), `scheduling/lesson_rules.py` (checks for one lesson move, slot report).
 - `api/tests/`: `APITestCase` suite with factories in `factories.py`; run `manage.py test api`.
 - `api/exceptions.py`: DRF exception handler (adds `code` to error bodies, protected deletes → 409).
 
