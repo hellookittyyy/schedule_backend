@@ -11,7 +11,11 @@ cd schedule_backend
 Створіть файл .env скопіювавши .env.example та змінивши налаштування на локальні.
 ```
 
+Файл `.env.example` містить продакшн-значення, тому для локальної роботи обов'язково встановіть `DEBUG=True` і `CORS_ALLOWED_ORIGINS=http://localhost:5500,http://127.0.0.1:5500`.
+
 ### 2. Налаштування віртуального середовища (venv)
+
+> У цьому проєкті папка середовища — `.venv`, активація на Windows: `.venv\Scripts\activate` (у командах нижче використовується `venv`).
 
 **Для Windows:**
 
@@ -35,7 +39,22 @@ source venv/bin/activate
 pip install -r requirements.txt
 ```
 
+### 3.1. Міграції та користувач
+
+```bash
+python manage.py migrate
+python manage.py createsuperuser
+```
+
+Зміна даних в адмінці сайту вимагає входу користувача зі статусом staff, а читання розкладу — публічне.
+
 ### 4. Запуск додатка
+
+**Для Windows (cmd):** для коректного виводу кирилиці виконайте перед запуском:
+
+```bash
+set PYTHONUTF8=1
+```
 
 ```bash
 python manage.py runserver
