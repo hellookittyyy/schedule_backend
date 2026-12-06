@@ -7,6 +7,7 @@ from .views import (
 )
 from api.views.generation import GenerateScheduleView
 from api.views.dashboard import DashboardStatsView
+from api.views.auth import LoginView, LogoutView, MeView
 
 router = DefaultRouter()
 router.register(r'groups', GroupViewSet, basename='group')
@@ -29,4 +30,7 @@ urlpatterns = [
     path('', include(router.urls)),
     path('generate-schedule/', GenerateScheduleView.as_view(), name='generate-schedule'),
     path('stats/', DashboardStatsView.as_view(), name='dashboard-stats'),
+    path('auth/login/', LoginView.as_view(), name='auth-login'),
+    path('auth/logout/', LogoutView.as_view(), name='auth-logout'),
+    path('auth/me/', MeView.as_view(), name='auth-me'),
 ]
