@@ -6,6 +6,7 @@ from django_filters.rest_framework import DjangoFilterBackend
 from api.models import Semester, TimeSlot, SemesterConstraint, Lesson
 from api.serializers import SemesterSerializer, TimeSlotSerializer, SemesterConstraintSerializer, LessonSerializer
 from api.filters import LessonFilter
+from api.services.scheduling.django_adapter import feasibility_issues
 from api.services.scheduling.lesson_rules import slot_report
 
 class SemesterViewSet(viewsets.ModelViewSet):
@@ -18,6 +19,13 @@ class SemesterViewSet(viewsets.ModelViewSet):
         slots = semester.timeslots.all()
         serializer = TimeSlotSerializer(slots, many=True)
         return Response(serializer.data)
+
+    @action(detail=True, methods=['get'])
+    def feasibility(self, request, pk=None):
+        semester = self.get_object()
+        return Response(
+            {'semester': semester.id, 'issues': feasibility_issues(semester)}
+        )
 
     @action(detail=True, methods=['post'])
     def set_current(self, request, pk=None):

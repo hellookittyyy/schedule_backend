@@ -2,8 +2,18 @@
 
 from collections import defaultdict
 
-from api.models import Lesson, Room, SemesterConstraint, StudyPlan, TimeSlot
+from api.models import (
+    Group,
+    Lesson,
+    Room,
+    RoomType,
+    SemesterConstraint,
+    StudyPlan,
+    Teacher,
+    TimeSlot,
+)
 from api.services.scheduling.errors import InvalidConstraint, NoStudyPlans, NoTimeSlots
+from api.services.scheduling.feasibility import check
 from api.services.scheduling.snapshot import (
     Chain,
     DayOff,
@@ -24,16 +34,60 @@ CONSTRAINT_TYPES = {
 }
 
 
+def _locked_lessons(semester):
+    return (
+        Lesson.objects.filter(study_plan__semester=semester, is_locked=True)
+        .select_related("time_slot")
+        .order_by("study_plan_id", "time_slot__date", "time_slot__period_number", "id")
+    )
+
+
 def build_snapshot(semester) -> Snapshot:
     return _build(
         semester,
-        occupied_lessons=Lesson.objects.filter(
-            study_plan__semester=semester, is_locked=True
-        )
-        .select_related("time_slot")
-        .order_by("study_plan_id", "time_slot__date", "time_slot__period_number", "id"),
+        occupied_lessons=_locked_lessons(semester),
         require_slots=True,
     )
+
+
+def build_feasibility_snapshot(semester) -> Snapshot:
+    return _build(
+        semester,
+        occupied_lessons=_locked_lessons(semester),
+        require_slots=False,
+    )
+
+
+def feasibility_issues(semester, snapshot=None) -> list[dict]:
+    if snapshot is None:
+        try:
+            snapshot = build_feasibility_snapshot(semester)
+        except NoStudyPlans:
+            return []
+
+    teacher_ids = {plan.teacher_id for plan in snapshot.plans}
+    group_ids = {group_id for plan in snapshot.plans for group_id in plan.group_ids}
+    room_type_ids = {
+        plan.room_type_id
+        for plan in snapshot.plans
+        if plan.room_type_id is not None
+    }
+
+    names = {}
+    for teacher_id, name in Teacher.objects.filter(id__in=teacher_ids).values_list(
+        "id", "name"
+    ):
+        names[("teacher", teacher_id)] = name
+    for group_id, name in Group.objects.filter(id__in=group_ids).values_list(
+        "id", "name"
+    ):
+        names[("group", group_id)] = name
+    for type_id, name in RoomType.objects.filter(id__in=room_type_ids).values_list(
+        "id", "name"
+    ):
+        names[("room_type", type_id)] = name
+
+    return [issue.as_dict() for issue in check(snapshot, names)]
 
 
 def build_occupancy_snapshot(semester, exclude_lesson_id=None) -> Snapshot:

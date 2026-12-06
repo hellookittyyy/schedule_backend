@@ -6,7 +6,11 @@ from django.db import transaction
 from rest_framework.exceptions import APIException
 
 from api.models import Semester
-from api.services.scheduling.django_adapter import build_snapshot, write_result
+from api.services.scheduling.django_adapter import (
+    build_snapshot,
+    feasibility_issues,
+    write_result,
+)
 from api.services.scheduling.errors import (
     GenerationFailed,
     SemesterNotFound,
@@ -53,6 +57,8 @@ class ScheduleGenerator:
             )
             raise GenerationFailed()
 
+        issues = feasibility_issues(semester, snapshot)
+
         logs = [*snapshot.warnings, *result.logs]
         for message in logs:
             logger.info(message)
@@ -69,4 +75,5 @@ class ScheduleGenerator:
             "unassigned": unassigned,
             "logs": logs,
             "message": message,
+            "issues": issues,
         }
