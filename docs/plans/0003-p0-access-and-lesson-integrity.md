@@ -226,6 +226,120 @@ Add a section «Auth» after «Run locally»: writes need a staff user's token (
 
 **Order:** T1, T2, T3 together (one commit `feat(auth): ...`), then T4 (`test: ...`), T5 (`test(auth): ...`), T6 (`docs: ...`). T4 must land in the same run as T1, because T1 alone makes 30-odd old tests fail.
 
+## 6b. Phase 2 — executable tasks
+
+Baseline: phase 1 done (`f9de0e0`), 99 tests OK. Local DB generation baseline (read-only `build_snapshot` + `plan_semester`): semester 1 → 175 placed / 119 unplaced, semester 4 → 959 / 96.
+
+**Verify command** (Git Bash, repo root):
+1. `PYTHONUTF8=1 .venv/Scripts/python.exe manage.py test api` → `OK`, more than 99 tests.
+2. `.venv/Scripts/python.exe manage.py makemigrations --check --dry-run` → no changes.
+3. Generation unchanged (read-only, writes nothing):
+   `PYTHONUTF8=1 .venv/Scripts/python.exe manage.py shell -c "from api.models import Semester; from api.services.scheduling.django_adapter import build_snapshot; from api.services.scheduling.placement import plan_semester; [print(s.id, len(r.placed), len(r.unassigned)) for s in Semester.objects.filter(id__in=[1,4]).order_by('id') for r in [plan_semester(build_snapshot(s))]]"` → exactly `1 175 119` and `4 959 96`.
+
+**Do not touch:** `db.sqlite3`, `.env`, `staticfiles/`, models, migrations, `placement.py` except where T1 says, any frontend file. Commit by explicit path, conventional commits, **no `Co-Authored-By` or other attribution lines**. Never push.
+
+**Settled design decisions (do not re-decide):**
+- **Chains on a manual move** use "any" semantics: a follower lesson may go into slot S if *some* booked lesson of the leader plan `L` satisfies `_chain_allows(L, S, gap)`; no leader lesson booked → `chain_order`. Generation keeps today's "latest leader slot" semantics. Only the follower side is checked; moving a leader lesson does not check its followers (P0 limit, write it in the GLOSSARY later).
+- **Daily balance** is ignored on manual moves (`ignore_daily_balance=True`), checked in generation as today.
+- **DRF's `UniqueTogetherValidator`** on `(room, time_slot)` is removed from `LessonSerializer` (`Meta.validators = []`): it runs before `validate()` and would refuse a move whose old room is busy before the server can pick a free one. The new check reports `room_busy`; the DB constraint stays as the last guard.
+- **Locked lessons:** a request that changes `time_slot` or `room` of a lesson whose stored `is_locked` is True → 409 `lesson_conflict` with `lesson_locked`, even if the same request also sends `is_locked: false` (unlock first, then move). A request changing only `is_locked` is never checked.
+- **`study_plan` on update** differing from the stored one → 400 `{"study_plan": ["Навчальний план заняття змінювати не можна"]}`.
+- **`confirm_constraints`** is read from `self.initial_data` (`is True` only); it is not a model field.
+
+#### T1 — core: violations in the ledger (`api/services/scheduling/ledger.py`, `api/services/scheduling/placement.py`)
+
+- In `ledger.py` add a frozen dataclass `Violation(code: str, level: str, detail: str)` with `as_dict()` → `{"code", "level", "detail"}`, plus module constants `CONFLICT = "conflict"`, `CONSTRAINT = "constraint"`.
+- The ledger records who occupies what, so messages can name the other lesson: replace the per-slot sets with dicts `slot_id -> {entity_id: plan_id}` for teachers, groups, streams and rooms (`book()` fills them; a room booked by `book_locked` with an unknown plan still records the plan id it was booked for). Also keep `self._plan_slots = defaultdict(list)` (plan_id → every SlotSpec booked for it), filled in `book()`. Keep `_latest` as is.
+- `violations(plan, slot, *, ignore_daily_balance=False, chain_any=False, first_only=False) -> list[Violation]` — same checks and same order as today's `fits`, each producing one Violation; when `first_only` it returns right after the first one. Codes, levels and Ukrainian `detail` (use `self._label(plan_id)` = that plan's `label`, or `"інше заняття"` if unknown):
+
+  | code | level | detail |
+  |---|---|---|
+  | `daily_balance` | constraint | `Перевищено денний баланс генерації` (only when not `ignore_daily_balance`) |
+  | `teacher_busy` | conflict | `Викладач у цей час уже веде: {label}` |
+  | `group_busy` | conflict | `Група в цей час уже має заняття: {label}` |
+  | `stream_busy` | conflict | `Потік у цей час уже має заняття: {label}` |
+  | `day_off` | constraint | `Вихідний день за обмеженням семестру` |
+  | `time_block` | constraint | `Заборонений час за обмеженням семестру` |
+  | `max_daily` | constraint | `Досягнуто ліміт {limit} занять на день` |
+  | `chain_order` | constraint | leader not booked: `Спершу треба розмістити «{leader label}»`; else `Порушено порядок: заняття має йти після «{leader label}»` |
+  | `exam_per_day` | constraint | `У групи вже є екзамен цього дня` |
+
+  With `chain_any=True` the chain check passes if any slot in `self._plan_slots[leader_id]` satisfies `_chain_allows`; otherwise it uses `_latest` exactly as today.
+- `fits(plan, slot, ignore_daily_balance=False)` becomes `return not self.violations(plan, slot, ignore_daily_balance=ignore_daily_balance, first_only=True)`.
+- `room_violations(plan, room, slot) -> list[Violation]`: `room_type` (conflict, `Аудиторія не відповідає потрібному типу`) when `plan.room_type_id is not None and room.type_id != plan.room_type_id`; `room_capacity` (conflict, `Аудиторія замала: {room.capacity} місць на {plan.audience} студентів`) when `room.capacity < plan.audience`; then the occupancy part (below).
+- `_room_occupancy_violations(room, slot)`: `room_busy` (conflict, `Аудиторія в цей час зайнята: {label}`) and room `max_daily` (constraint, same text as above). `room_free(room, slot)` becomes `return not self._room_occupancy_violations(room, slot)`.
+- `placement.py`: no logic change. `_choose_room` keeps working through `room_free`. Rename nothing; `lesson_rules` imports `_choose_room` from it.
+- Generation must not change: verify step 3 must print exactly the baseline numbers, and every existing test passes unchanged.
+
+#### T2 — occupancy snapshot (`api/services/scheduling/django_adapter.py`)
+
+- Refactor `build_snapshot(semester)` into `_build(semester, *, occupied_lessons, require_slots)` with `build_snapshot(semester)` calling it with today's locked-lessons queryset and `require_slots=True` (behaviour identical).
+- New `build_occupancy_snapshot(semester, exclude_lesson_id=None) -> Snapshot`: same, but `occupied_lessons` = every lesson of the semester (`study_plan__semester=semester`) with `time_slot__isnull=False`, excluding `exclude_lesson_id`; `require_slots=False` (no `NoTimeSlots`). These go into `Snapshot.locked`, so `OccupancyLedger.book_locked()` books them all. Unavailable slots of those lessons go into `locked_slots` as today. `remaining` values are irrelevant here.
+- Export `_slot_spec` usage stays internal; `lesson_rules` may import `_slot_spec`.
+
+#### T3 — rules for one lesson (`api/services/scheduling/lesson_rules.py`, new, Django side)
+
+```python
+@dataclass
+class MoveResult:
+    room: Room | None          # model instance to save (None when unplaced or no room fits)
+    violations: list[Violation]
+
+def check_move(*, study_plan, slot, current_room, requested_room, exclude_lesson_id) -> MoveResult
+def slot_report(lesson) -> dict
+```
+`check_move`:
+1. `slot is None` → `MoveResult(None, [])`.
+2. `slot.semester_id != study_plan.semester_id` → `[Violation("slot_other_semester", CONFLICT, "Пара належить іншому семестру")]`, room `current_room`; return.
+3. `not slot.is_available` → `[Violation("slot_unavailable", CONFLICT, "Ця пара недоступна для планування")]`; return.
+4. `snapshot = build_occupancy_snapshot(study_plan.semester, exclude_lesson_id)`; `ledger = OccupancyLedger(snapshot, daily_limit=0)`; `ledger.book_locked()`; `plan` = the PlanSpec with `id == study_plan.id`; `spec = _slot_spec(slot)`.
+5. `violations = ledger.violations(plan, spec, ignore_daily_balance=True, chain_any=True)`.
+6. Room (decision 6): if `requested_room` is not None → `violations += ledger.room_violations(plan, RoomSpec(requested_room.id, requested_room.room_type_id, requested_room.capacity), spec)`; room = `requested_room`. Else if `current_room` is not None and `ledger.room_violations(plan, <spec of current_room>, spec)` is empty → room = `current_room`. Else `chosen = _choose_room(snapshot, ledger, plan, spec)`; None → append `Violation("no_room", CONFLICT, "Немає вільної аудиторії потрібного типу й місткості")`, room None; else room = `Room.objects.get(pk=chosen.id)`.
+
+`slot_report(lesson)` (one snapshot, one ledger, no per-slot queries): for every slot in `snapshot.slots` (available slots of the semester, in order) compute the same as steps 5–6 with `current_room=lesson.room`, `requested_room=None`, but keep the room as an id from the RoomSpec (no ORM). Each entry: `{"slot": id, "status": "conflict" if any conflict else "constraint" if any violation else "ok", "room": room_id_or_None, "codes": [unique codes in order]}`. `summary` = `{code: number of slots whose codes include it}`. Return `{"lesson": lesson.id, "locked": lesson.is_locked, "slots": [...], "summary": {...}}`. Locked lessons still get the report (the client decides).
+
+#### T4 — errors (`api/exceptions.py`)
+
+- `LessonConflict(APIException)`: 409, `default_code = "lesson_conflict"`; `ConstraintViolation(APIException)`: 409, `default_code = "constraint_violation"`. Both `__init__(self, violations)`: `self.violations = [v.as_dict() for v in violations]`; `detail` = the violations' `detail`s joined with `"; "`.
+- In `exception_handler`, after the `code` step: `if getattr(exc, "violations", None) is not None and isinstance(data, dict): data["violations"] = exc.violations`.
+
+#### T5 — serializer and view (`api/serializers/schedule.py`, `api/views/schedule.py`)
+
+- `LessonSerializer.Meta.validators = []`. Add `validate(self, attrs)`:
+  - update: study_plan check (decision above); `moving` = `time_slot` in attrs and differs from the stored one, or `room` in attrs and differs from the stored one; not moving → return attrs; stored `is_locked` → raise `LessonConflict([Violation("lesson_locked", CONFLICT, "Заняття закріплене: спершу зніміть закріплення")])`; `slot = attrs.get("time_slot", instance.time_slot)`, `study_plan = instance.study_plan`, `current_room = instance.room`, `exclude = instance.id`.
+  - create: `study_plan = attrs["study_plan"]`, `slot = attrs.get("time_slot")`, `current_room = None`, `exclude = None`.
+  - `requested_room = attrs.get("room")` only when `"room"` is in attrs, else None.
+  - `slot is None` → `attrs["room"] = None`; return attrs.
+  - `result = check_move(...)`; conflicts → `raise LessonConflict(conflicts)`; else constraint violations and not `self.initial_data.get("confirm_constraints") is True` → `raise ConstraintViolation(constraints)`; else `attrs["room"] = result.room`; return attrs.
+- `LessonViewSet`: wrap `create` and `update` in `transaction.atomic()` (override, call `super()`). Add `@action(detail=True, methods=["get"]) def slots(self, request, pk=None)` → `Response(slot_report(self.get_object()))`. Route: `/api/lessons/{id}/slots/`.
+
+#### T6 — tests (`api/tests/test_lesson_rules.py` new, `api/tests/test_scheduling_core.py`)
+
+`test_lesson_rules.py`: `StaffAPITestCase`; a semester via `make_semester()` + `synchronize_slots()`, slots `s1, s2, s3` = the first three by `(date, period_number)` (same day, periods 1–3). One test per case, each asserting status code, `code`, and the violation codes:
+1. teacher busy (another plan, same teacher, in target slot) → 409 `lesson_conflict` `teacher_busy`;
+2. group busy → `group_busy`; 3. stream busy (a stream plan containing the lesson's group occupies the slot) → `group_busy` or `stream_busy` present;
+4. slot from another semester → `slot_other_semester`; 5. slot `is_available=False` → `slot_unavailable`;
+6. old room busy in target slot, another suitable room free → 200 and the response `room` is the other room;
+7. old room free in target slot → 200, room unchanged;
+8. no suitable room free → 409 `no_room`;
+9. PATCH `room` to a room of the wrong type → `room_type`; too small → `room_capacity`; busy → `room_busy`;
+10. a teacher `day_off` constraint on the target weekday → 409 `constraint_violation` `day_off`; same request with `confirm_constraints: true` → 200;
+11. `time_block`, `max_daily_lessons` (teacher limit 1 with another lesson that day), exam-per-day (two exam plans, same group, same day), chain (`sequential_lessons` gap 1: follower moved to a slot not right after any leader lesson) → `constraint_violation` with the matching code;
+12. locked lesson: PATCH `time_slot` → 409 `lesson_locked`; PATCH `{time_slot, is_locked: false}` → also 409; PATCH `{is_locked: false}` → 200;
+13. PATCH `study_plan` → 400;
+14. PATCH `time_slot: null` → 200, `room` null;
+15. anonymous PATCH → still 401 (no regression);
+16. the 409 body has `detail` (non-empty Ukrainian string), `code`, `violations[]` with `code/level/detail`;
+17. `GET /api/lessons/{id}/slots/`: statuses per slot match a hand-built case (one ok, one conflict, one constraint), `summary` counts, `room` per ok slot; anonymous GET allowed;
+18. `/slots/` query count is the same for a semester with 3 and with 20 other lessons (`CaptureQueriesContext`, assert equal counts).
+`test_scheduling_core.py`: add `ViolationsTests(SimpleTestCase)`: for a seeded random set (`random.Random(0)`, 200 cases) of plans/slots/bookings/constraints built with the module's helpers, `ledger.fits(p, s, ignore)` equals `not ledger.violations(p, s, ignore_daily_balance=ignore)` for both values of `ignore`; plus one test per code that the right code is produced.
+
+#### T7 — docs (`CLAUDE.md`, this plan's Status line)
+
+`CLAUDE.md` «API contract rules»: lesson writes are checked; 409 `lesson_conflict` / `constraint_violation` with `violations[]`; `confirm_constraints: true` overrides constraint violations only; `GET /api/lessons/{id}/slots/`. Status → «Phases 1–2 implemented on `p0-fixes`».
+
+**Order and commits:** T1 (`feat(scheduling): ...`), T2+T3 (`feat(scheduling): ...`), T4+T5 (`feat(lessons): ...`), T6 (`test(lessons): ...`), T7 (`docs: ...`). Verify step 3 after T1 and again at the end.
+
 ## 7. Deploy order (needs the user's go-ahead)
 
 Production is old (plan 0001 scope) and will get plans 0001–0003 at once. Order: create the production superuser and set `.env` (`DEBUG=False`, real `SECRET_KEY`, `CORS_ALLOWED_ORIGINS=https://schedule.velab.space`) → merge backend → merge frontend the same hour. Between the two merges the old production admin cannot save (401); the public page keeps working.
