@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | Phases 1–4 implemented on `p0-fixes`; not deployed (§7). |
+| Status | Phases 1–4 implemented on `p0-fixes`; not deployed. Deploy runbook in §7. |
 | Repo | `schedule_backend`, baseline `dac7f5b` (branch `generator-core`, local only). New branch `p0-fixes` cut from `generator-core`, because phases 2–3 reuse its placement core. |
 | Source | Coursework gap analysis 2026-12-06 (last year's paper vs the code), the three P0 items. This is the lead plan; the frontend half is [`schedule_frontend/docs/plans/0003-p0-login-and-checked-moves.md`](../../../schedule_frontend/docs/plans/0003-p0-login-and-checked-moves.md). |
 | Scope | **Local only** until the user's go-ahead. Phase 1 changes the contract for every write, so backend phase 1 and frontend phase 1 ship to production **together** (§7). |
@@ -451,14 +451,77 @@ Add one sentence under **Chain** (existing term, do not change its definition): 
 
 #### T4 — this plan
 
-- Header Status → «Phases 1–4 implemented on `p0-fixes`; not deployed (§7).»
+- Header Status → «Phases 1–4 implemented on `p0-fixes`; not deployed. Deploy runbook in §7.»
 - Revision log row: `| 2026-12-06 | a754f0c | Phase 4 docs. |`
 
 **Order and commits:** one commit per task (`docs(glossary): ...`, `docs: ...`, `docs(readme): ...`, `docs(plan): ...`). T1–T3 are independent.
 
-## 7. Deploy order (needs the user's go-ahead)
+## 7. Deploy runbook (needs the user's go-ahead at each ★)
 
-Production is old (plan 0001 scope) and will get plans 0001–0003 at once. Order: create the production superuser and set `.env` (`DEBUG=False`, real `SECRET_KEY`, `CORS_ALLOWED_ORIGINS=https://schedule.velab.space`) → merge backend → merge frontend the same hour. Between the two merges the old production admin cannot save (401); the public page keeps working.
+Checked 2026-12-06 (read-only against production and `origin`):
+
+- **What ships.** Backend `p0-fixes` is 35 commits ahead of `origin/main` (plan 0002 generator core + plan 0003); frontend `p0-fixes` is 23 ahead (plan 0003). `origin/main` has 2 newer commits in each repo (PR #7 `STATIC_ROOT`, PR #11 test checklist removal); both merge into `p0-fixes` **without conflicts** (`git merge-tree`). No new migrations in `api/` since `main`; the only new migration is Django's `authtoken` (one new table, nothing else touched).
+- **Production today.** `GET /semesters/` 200, `/auth/login/` and `/feasibility/` 404 (old code). Django's plain 404 page → `DEBUG` is already off. CORS answers `access-control-allow-origin: *` because the old code sets `CORS_ALLOW_ALL_ORIGINS = True`; the new code removes it and trusts only `CORS_ALLOWED_ORIGINS`. Data: 3 semesters (1, 4, **6 «1 семестр 2026 нр», current**), 8 rooms, 29 teachers, 168 plans, 2118 lessons.
+- **Production `.env` is unknown from here.** It decides whether the new code starts and whether the site can call the API.
+
+### 7.1 Before (local, Claude)
+
+1. In each repo: `git merge origin/main` into `p0-fixes` (no conflicts expected), rerun the verify commands (backend: tests + `makemigrations --check`; frontend: `version-assets.py --check` + `run-tests.py`), push `p0-fixes`.
+2. ★ Open one PR `p0-fixes → main` per repo (opening a PR does not deploy; merging it does). Body: what changes for users (sign-in for the admin, checked moves, feasibility), the runbook link, no attribution lines.
+
+### 7.2 Server preparation (user, SSH `lody@92.113.144.6`, before any merge)
+
+```bash
+cd ~/projects/schedule_api
+cp db.sqlite3 db.sqlite3.bak-$(date +%F)-pre-0003            # backup
+grep -E '^(DEBUG|ALLOWED_HOSTS|FORCE_SCRIPT_NAME|CORS_ALLOWED_ORIGINS|CSRF_TRUSTED_ORIGINS)=' .env
+grep -c '^SECRET_KEY=' .env                                   # 1 = set (don't print it)
+grep -qE '^SECRET_KEY=(generate-a-new-random-key-here|django-insecure-dev-key)?$' .env && echo "SECRET_KEY is a placeholder"
+```
+
+`.env` must have (the new code reads these):
+
+| Key | Value | If wrong after deploy |
+|---|---|---|
+| `DEBUG` | `False` | — |
+| `SECRET_KEY` | long random, not a placeholder (`python3 -c "import secrets; print(secrets.token_urlsafe(50))"`) | unset → API **does not start** (`ImproperlyConfigured`); placeholder → starts but insecure |
+| `CORS_ALLOWED_ORIGINS` | `https://schedule.velab.space` | default is localhost → **public page and admin can't load data** |
+| `ALLOWED_HOSTS` | `api.velab.space,92.113.144.6` | 400 on every request |
+| `FORCE_SCRIPT_NAME` | `/schedule` | broken URLs |
+| `CSRF_TRUSTED_ORIGINS` | `https://api.velab.space` | Django `/admin/` login fails |
+
+Changing `SECRET_KEY` only signs out Django `/admin/` sessions; API tokens live in the DB.
+
+Staff user (works on the old code too):
+```bash
+source venv/bin/activate
+python manage.py shell -c "from django.contrib.auth.models import User; print(list(User.objects.filter(is_staff=True).values_list('username', flat=True)))"
+python manage.py createsuperuser        # if the list is empty or you want a new one
+```
+
+### 7.3 Deploy
+
+1. ★ **Merge the backend PR.** GitHub Actions: `git reset --hard origin/main`, `pip install`, `migrate` (authtoken), `collectstatic`, `systemctl restart schedule`.
+2. **Backend smoke (Claude, read-only except one login):**
+   - `GET /api/semesters/` → 200 JSON; preflight `OPTIONS /api/rooms/1/` with `Origin: https://schedule.velab.space` → `access-control-allow-origin: https://schedule.velab.space` and `authorization` allowed;
+   - anonymous `POST /api/rooms/` with `{}` → **401 JSON** (writes now need a token);
+   - `GET /api/semesters/{1,4,6}/feasibility/` → 200; list the issues;
+   - user signs in once at `POST /api/auth/login/` (or in the new admin after step 4).
+   From here until step 4 the **old** admin cannot save (401); the public page keeps working.
+3. **Gate before the frontend.** If semester 6 (current) has `block` issues, the new admin will refuse to generate it (decision 10). ★ Decide: fix the data first, or ship anyway (existing lessons stay; only regeneration is blocked).
+4. ★ **Merge the frontend PR** (same hour as step 1). Actions: `git reset --hard`, permissions.
+5. **Frontend smoke (Claude + user):** `/admin/` → login page; sign in → back to `/admin/`; schedule: drag shows tints, a refused drop reverts with a reason; semester page shows the preflight; `/` works signed out; no console errors. Asset URLs carry `?v=` hashes, so no cache clearing is needed.
+
+### 7.4 Rollback
+
+- **Frontend:** revert the merge commit on `main` (`git revert -m 1 <merge>`, push → redeploys the old frontend). The old frontend needs the old backend to save (it sends no token).
+- **Backend:** revert its merge commit the same way. The `authtoken` table stays and is harmless; no data migration to undo. Restore `db.sqlite3` from the backup only if data was damaged.
+- Revert the frontend first if both go back.
+
+### 7.5 Known limits after deploy
+
+- Login throttle (10/min) keys on `X-Forwarded-For` when nginx sends it (DRF default, `NUM_PROXIES` unset); if nginx does not send it, all users share one bucket behind the proxy. Check `proxy_set_header X-Forwarded-For` in the nginx site; setting `NUM_PROXIES = 1` is a follow-up.
+- Token in `localStorage` (§8).
 
 ## 8. Risks
 
@@ -477,3 +540,4 @@ Production is old (plan 0001 scope) and will get plans 0001–0003 at once. Orde
 | 2026-12-06 | `dac7f5b` | First draft from the coursework gap analysis and a read-only diagnosis of the local DB. |
 | 2026-12-06 | `cd759e2` | §6c phase 3 executable tasks (feasibility). |
 | 2026-12-06 | a754f0c | Phase 4 docs. |
+| 2026-12-06 | `cb5a932` | §7 replaced by the deploy runbook (production checked read-only). |
