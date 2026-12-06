@@ -137,6 +137,7 @@ Frontend plan 0004: calendar fields editor and 400 field errors (A), clearing ch
 | Date | Baseline | Change |
 |---|---|---|
 | 2026-12-06 | `26698bc` | First draft from the coursework roadmap (P1 items 2, 3, 5). |
+| 2026-12-06 | `eede2e6` | §9 implemented via omp (T1–T8 + review fixes). Verified: 252 tests OK; `check_constraints` on local DB lists only constraint 1; local semester configs valid. **Optimiser baseline** (`seed_demo --size medium --seed 1 --generate`, local DB): 15 groups, 5 streams, 20 teachers, 6 rooms, 140 plans, 1760 lessons, 554 available slots → placed 1760, unplaced 0, 0.73 s. |
 
 ## 9. Tasks for implementation (executable)
 
