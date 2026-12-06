@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | Phases 1–2 implemented on `p0-fixes`. |
+| Status | Phases 1–2 implemented on `p0-fixes`; phase 3 tasks written (§6c). |
 | Repo | `schedule_backend`, baseline `dac7f5b` (branch `generator-core`, local only). New branch `p0-fixes` cut from `generator-core`, because phases 2–3 reuse its placement core. |
 | Source | Coursework gap analysis 2026-12-06 (last year's paper vs the code), the three P0 items. This is the lead plan; the frontend half is [`schedule_frontend/docs/plans/0003-p0-login-and-checked-moves.md`](../../../schedule_frontend/docs/plans/0003-p0-login-and-checked-moves.md). |
 | Scope | **Local only** until the user's go-ahead. Phase 1 changes the contract for every write, so backend phase 1 and frontend phase 1 ship to production **together** (§7). |
@@ -340,6 +340,79 @@ def slot_report(lesson) -> dict
 
 **Order and commits:** T1 (`feat(scheduling): ...`), T2+T3 (`feat(scheduling): ...`), T4+T5 (`feat(lessons): ...`), T6 (`test(lessons): ...`), T7 (`docs: ...`). Verify step 3 after T1 and again at the end.
 
+## 6c. Phase 3 — executable tasks
+
+Baseline: phase 2 done (`cd759e2`), 137 tests OK; generation baseline `1 175 119` / `4 959 96` (§6b).
+
+**Verify command** (Git Bash, repo root): steps 1–3 of §6b (tests now > 137), plus
+4. `PYTHONUTF8=1 .venv/Scripts/python.exe manage.py shell -c "from api.models import Semester; from api.services.scheduling.django_adapter import feasibility_issues; [print(s.id, i['code'], i['entity']['name'], i['numbers']) for s in Semester.objects.filter(id__in=[1,4]).order_by('id') for i in feasibility_issues(s)]"` → semester 1 lists `teacher_overload` for «К» `{'demand': 160, 'capacity': 72}` and «Д» `{'demand': 80, 'capacity': 72}`; semester 4 lists six `no_room` lines for group 2.4's lab plans with `{'audience': 35, 'largest': 32}`. Other issues may appear; report them.
+
+**Do not touch:** `db.sqlite3`, `.env`, `staticfiles/`, models, migrations, `ledger.py`, `placement.py`, `lesson_rules.py`, any frontend file. Commit by explicit path, conventional commits, **no `Co-Authored-By` or other attribution lines**. Never push.
+
+**Settled design decisions (do not re-decide):**
+- Feasibility runs on the **generation** snapshot (locked lessons booked, the rest to be placed). A plan's demand = `plan.remaining` + the number of `snapshot.locked` entries with its `plan_id` (= its total `amount`).
+- Slot capacity of an entity counts only `snapshot.slots` (available slots); constraints of the **same scope and entity** reduce it: a slot is lost if its weekday is in a matching `DayOff`, or `(weekday, period)` is in a matching `TimeBlock`. A matching `MaxDaily` caps each date at `min(slots left that date, limit)`. Teacher capacity uses `scope == "teacher"` constraints only; group capacity uses `scope == "group"` only (stream-scoped constraints are ignored here; P0 limit).
+- One plan lesson takes one slot of the teacher and one slot of every group in `plan.group_ids` (stream plans count for each of their groups).
+- `no_room` follows `_choose_room`'s static rules: a room fits if `plan.room_type_id is None or room.type_id == plan.room_type_id` and `room.capacity >= plan.audience`. Reported per plan with demand > 0 that no room fits; `largest` = max capacity among rooms of the required type (any type if `room_type_id is None`), `0` if there are none.
+- `room_type_overload` (warn): for each `room_type_id` used by plans, demand = sum of demand of plans needing it; capacity = (rooms of that type) × `len(snapshot.slots)`; reported when demand > capacity.
+- Names come from the adapter (the core is Django-free): `check(snapshot, names)` where `names` is a dict keyed `("teacher", id)`, `("group", id)`, `("room_type", id)` → display string; missing → `f"№{id}"`. Plans use `plan.label`.
+- Order of the result: severity (`block` before `warn`), then code in the order `teacher_overload, group_overload, no_room, room_type_overload`, then entity id.
+
+#### T1 — core (`api/services/scheduling/feasibility.py`, new, Django-free)
+
+```python
+@dataclass(frozen=True)
+class Issue:
+    code: str        # teacher_overload | group_overload | no_room | room_type_overload
+    severity: str    # "block" | "warn"
+    entity: dict     # {"type": "teacher"|"group"|"plan"|"room_type", "id": int, "name": str}
+    detail: str      # Ukrainian sentence
+    numbers: dict    # overload: {"demand", "capacity"}; no_room: {"audience", "largest"}
+    def as_dict(self) -> dict: ...
+
+def check(snapshot, names=None) -> list[Issue]: ...
+```
+Details (exact wording):
+- `teacher_overload`: `f"Викладач {name}: {demand} занять, а доступних слотів лише {capacity}"`
+- `group_overload`: `f"Група {name}: {demand} занять, а доступних слотів лише {capacity}"`
+- `no_room`: `f"{label}: немає аудиторії потрібного типу на {audience} місць (найбільша — {largest})"`; when `largest == 0`: `f"{label}: немає жодної аудиторії потрібного типу"`
+- `room_type_overload`: `f"Аудиторії типу «{name}»: потрібно {demand} занять, а місць у розкладі лише {capacity}"`
+Overloads are reported only when demand > capacity.
+
+#### T2 — adapter (`api/services/scheduling/django_adapter.py`)
+
+- `build_feasibility_snapshot(semester)`: like `build_snapshot` but `require_slots=False` (no `NoTimeSlots`; zero slots → every entity with demand is overloaded).
+- `feasibility_issues(semester, snapshot=None) -> list[dict]`: build the snapshot if not given (`NoStudyPlans` → return `[]`; `InvalidConstraint` propagates as today), load names for the teachers, groups (`group.name`, not `str(group)`), and room types the snapshot refers to in **one query each**, call `check`, return `[i.as_dict() for i in issues]`.
+
+#### T3 — endpoint and generate (`api/views/schedule.py`, `api/services/generator.py`)
+
+- `SemesterViewSet`: `@action(detail=True, methods=["get"]) feasibility` → `{"semester": id, "issues": [...]}`. Public read like other GETs (`IsStaffOrReadOnly` already allows it).
+- `ScheduleGenerator.generate`: add `"issues": feasibility_issues(semester, snapshot)` to the response dict, computed from the same `snapshot` after the transaction. Nothing else in the response changes.
+
+#### T4 — tests (`api/tests/test_feasibility.py`, new)
+
+Pure tests with hand-built `Snapshot`s (see `test_scheduling_core.py` for helpers):
+1. teacher with 5 lessons and 4 slots → one `teacher_overload` `{demand 5, capacity 4}`; 4 lessons → none.
+2. teacher `DayOff` removes a weekday's slots from capacity; a `DayOff` for a different teacher does not.
+3. `TimeBlock` removes `(weekday, period)` slots; `MaxDaily` limit 1 with 2 slots on one date → capacity counts 1 for that date.
+4. locked placements count in demand (`remaining` 2 + 2 locked vs 3 slots → overload 4 > 3).
+5. stream plan counts for each of its groups → `group_overload` for both when over.
+6. `no_room`: audience 35, rooms of the type 20 and 32 → `{audience 35, largest 32}`; no rooms of the type → `largest 0` and the second wording; `room_type_id None` with any big-enough room → none; demand 0 → none.
+7. `room_type_overload`: 1 room of the type, 3 slots, 4 lessons → warn `{demand 4, capacity 3}`.
+8. Ordering: block before warn; codes in the fixed order.
+9. Names: provided name used; missing → `№{id}`.
+Adapter/API tests (factories from `api/tests/factories.py`):
+10. `GET /api/semesters/{id}/feasibility/` anonymous → 200 `{"semester", "issues"}`; a semester whose teacher has more lessons than slots lists `teacher_overload` with the teacher's name; semester without plans → `issues: []`; unknown id → 404.
+11. `POST /api/generate-schedule/` (staff) response contains `issues` (list).
+12. Query count of the feasibility endpoint does not grow with the number of plans (`assertNumQueries` on 2 vs 6 plans gives the same count).
+
+#### T5 — docs (`CLAUDE.md`, this plan's Status line)
+
+- `CLAUDE.md` «API contract rules»: one bullet: `GET /api/semesters/{id}/feasibility/` → `{semester, issues:[{code, severity, entity:{type,id,name}, detail, numbers}]}`; `block` issues mean generation cannot place everything; the generate response carries the same `issues`.
+- Status → «Phases 1–3 implemented on `p0-fixes`».
+
+**Order and commits:** T1 (`feat(scheduling): feasibility check`), T2+T3 (`feat(api): semester feasibility endpoint`), T4 (`test: ...`), T5 (`docs: ...`). T4's pure part can start once T1 exists.
+
 ## 7. Deploy order (needs the user's go-ahead)
 
 Production is old (plan 0001 scope) and will get plans 0001–0003 at once. Order: create the production superuser and set `.env` (`DEBUG=False`, real `SECRET_KEY`, `CORS_ALLOWED_ORIGINS=https://schedule.velab.space`) → merge backend → merge frontend the same hour. Between the two merges the old production admin cannot save (401); the public page keeps working.
@@ -359,3 +432,4 @@ Production is old (plan 0001 scope) and will get plans 0001–0003 at once. Orde
 | Date | Baseline | Change |
 |---|---|---|
 | 2026-12-06 | `dac7f5b` | First draft from the coursework gap analysis and a read-only diagnosis of the local DB. |
+| 2026-12-06 | `cd759e2` | §6c phase 3 executable tasks (feasibility). |
