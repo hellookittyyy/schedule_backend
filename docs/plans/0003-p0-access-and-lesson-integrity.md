@@ -134,6 +134,98 @@ All in the frontend plan 0003: login page, token header, 401 handling (phase 1);
 
 - `GLOSSARY.md`: conflict, constraint violation, feasibility issue. `CLAUDE.md`: auth, local user, `PYTHONUTF8`. Status line here.
 
+## 6a. Phase 1 — executable tasks
+
+Baseline on `p0-fixes`: `manage.py test api` → 87 tests OK (Django 6.0.2, DRF 3.16.1). Decisions 3 and 5 confirmed by the user as written.
+
+**Verify command** (Git Bash, repo root): `PYTHONUTF8=1 .venv/Scripts/python.exe manage.py test api` — must end `OK` with more than 87 tests. Also `.venv/Scripts/python.exe manage.py makemigrations --check --dry-run` → no changes.
+
+**Do not touch:** `db.sqlite3`, `.env`, `staticfiles/`, anything under `scheduling/` or `api/services/`, any model. Do not run `migrate` on the real DB (tests build their own). Commit by explicit path, conventional commits, **no `Co-Authored-By` or other attribution lines**.
+
+### T1 — settings (`config/settings.py`, `.env.example`)
+
+- `DEBUG = os.getenv('DEBUG', 'False') == 'True'`.
+- Directly after `DEBUG`: if `not DEBUG and SECRET_KEY == 'django-insecure-dev-key'` → `raise ImproperlyConfigured("SECRET_KEY must be set when DEBUG is False")` (`from django.core.exceptions import ImproperlyConfigured`).
+- `CORS_ALLOWED_ORIGINS` default → `'http://localhost:5500,http://127.0.0.1:5500'`.
+- Delete the line `CORS_ALLOW_ALL_ORIGINS = True`. Leave `CORS_ALLOW_HEADERS` at the corsheaders default (it includes `authorization`).
+- `INSTALLED_APPS`: add `'rest_framework.authtoken'` right after `'rest_framework'`.
+- `REST_FRAMEWORK`:
+  ```python
+  REST_FRAMEWORK = {
+      'EXCEPTION_HANDLER': 'api.exceptions.exception_handler',
+      'DEFAULT_AUTHENTICATION_CLASSES': [
+          'rest_framework.authentication.TokenAuthentication',
+          'rest_framework.authentication.SessionAuthentication',
+      ],
+      'DEFAULT_PERMISSION_CLASSES': ['api.permissions.IsStaffOrReadOnly'],
+      'DEFAULT_THROTTLE_RATES': {'login': '10/min'},
+  }
+  ```
+  `TokenAuthentication` must stay first: it makes anonymous writes answer 401 (not 403).
+- `.env.example`: no value changes; it is already production-shaped.
+
+### T2 — permission (`api/permissions.py`, new)
+
+```python
+class IsStaffOrReadOnly(BasePermission):
+    def has_permission(self, request, view):
+        if request.method in SAFE_METHODS:
+            return True
+        user = request.user
+        return bool(user and user.is_authenticated and user.is_staff)
+```
+
+### T3 — auth views (`api/views/auth.py` new, `api/urls.py`)
+
+All three are `APIView`s.
+
+- `LoginView` — `authentication_classes = []`, `permission_classes = [AllowAny]`, `throttle_classes = [ScopedRateThrottle]`, `throttle_scope = 'login'`. `POST {username, password}`:
+  - missing field or `django.contrib.auth.authenticate(request, username=..., password=...)` returns `None` → `400 {"detail": "Невірний логін або пароль", "code": "invalid_credentials"}`;
+  - user found but `not user.is_staff` → `403 {"detail": "Обліковий запис не має прав адміністратора", "code": "not_staff"}`;
+  - else `token, _ = Token.objects.get_or_create(user=user)` → `200 {"token": token.key, "user": {"id", "username", "is_staff"}}`.
+- `LogoutView` — `permission_classes = [IsAuthenticated]`. `POST` → `Token.objects.filter(user=request.user).delete()` → `204` empty.
+- `MeView` — `permission_classes = [IsAuthenticated]`. `GET` → `200 {"id", "username", "is_staff"}`; anonymous → 401 (DRF does this).
+- `api/urls.py`: add `path('auth/login/', LoginView.as_view(), name='auth-login')`, `path('auth/logout/', ...name='auth-logout')`, `path('auth/me/', ...name='auth-me')` to `urlpatterns`. Import from `api.views.auth`, the same way `generation` and `dashboard` are imported.
+- No other view changes: every existing viewset and `GenerateScheduleView` / `DashboardStatsView` pick up the default permission.
+
+### T4 — move existing tests to a staff client (`api/tests/base.py` new; edit `test_generator_errors.py`, `test_generator_invariants.py`, `test_lesson_filters.py`, `test_protected_deletes.py`, `test_routes.py`, `test_semester_edit.py`)
+
+- `base.py`:
+  ```python
+  class StaffAPITestCase(APITestCase):
+      def setUp(self):
+          super().setUp()
+          self.staff_user = User.objects.create_user('staff', password='pw', is_staff=True)
+          self.client.force_authenticate(self.staff_user)
+  ```
+  (`User = get_user_model()`).
+- Every `APITestCase` subclass in the six files listed inherits from `StaffAPITestCase` instead. Where a class defines its own `setUp` (`test_lesson_filters.py:28`, `test_routes.py:11`), its first line becomes `super().setUp()`.
+- Change **only** the base class and the `super().setUp()` lines. No assertion, expected value or test body changes. `test_scheduling_core.py` (SimpleTestCase) and `test_migration_0021.py` (TransactionTestCase) stay as they are.
+- After T1–T3 + T4 the 87 old tests must all pass.
+
+### T5 — access tests (`api/tests/test_access.py`, new)
+
+Use plain `APITestCase` (anonymous client). `setUp` calls `django.core.cache.cache.clear()` (throttle state lives in the cache). Users: `staff` (is_staff=True) and `plain` (is_staff=False), both with password `pw`. Data: one room via `factories.make_room()` (it creates its room type).
+
+Tests, one method each:
+1. Anonymous `GET` → 200 on `/api/groups/`, `/api/teachers/`, `/api/streams/`, `/api/study_plans/`, `/api/lessons/`, `/api/rooms/`, `/api/semesters/`, `/api/stats/` (use `reverse` names where they exist, else literal paths).
+2. Anonymous `POST /api/rooms/`, `PATCH` and `DELETE /api/rooms/{id}/`, `POST /api/generate-schedule/` → 401, JSON body with `code == "not_authenticated"`; the room still exists afterwards.
+3. `plain` authenticated by token header → `DELETE /api/rooms/{id}/` → 403, `code == "permission_denied"`.
+4. `staff` with token header `HTTP_AUTHORIZATION='Token <key>'` → `DELETE /api/rooms/{id}/` → 204.
+5. Login success → 200, body has `token` and `user.is_staff is True`; the token then authenticates `GET /api/auth/me/` → 200 with `username == "staff"`.
+6. Login wrong password → 400, `code == "invalid_credentials"`; missing password → 400 same code.
+7. Login as `plain` → 403, `code == "not_staff"`, and no `Token` row was created for `plain`.
+8. Logout with token → 204, `Token.objects.filter(user=staff).exists()` is False, and the same token on `/api/auth/me/` → 401.
+9. Anonymous `GET /api/auth/me/` → 401.
+10. Throttle: 10 wrong logins → each 400, the 11th → 429.
+11. CORS preflight, under `@override_settings(CORS_ALLOWED_ORIGINS=['http://localhost:5500'])`: `OPTIONS /api/rooms/1/` with `HTTP_ORIGIN='http://localhost:5500'`, `HTTP_ACCESS_CONTROL_REQUEST_METHOD='PATCH'`, `HTTP_ACCESS_CONTROL_REQUEST_HEADERS='authorization, content-type'` → header `access-control-allow-origin == 'http://localhost:5500'` and `authorization` in `access-control-allow-headers`. A second request from `HTTP_ORIGIN='https://evil.example'` → no `access-control-allow-origin` header.
+
+### T6 — docs (`CLAUDE.md`)
+
+Add a section «Auth» after «Run locally»: writes need a staff user's token (`Authorization: Token <key>`), reads are public; get a token with `POST /api/auth/login/`; create a local staff user with `.venv\Scripts\python.exe manage.py createsuperuser`; local `.env` must set `DEBUG=True` and `CORS_ALLOWED_ORIGINS=http://localhost:5500,http://127.0.0.1:5500`; run `manage.py migrate` once for the `authtoken` table. Update the plan's Status line to «Phase 1 implemented on `p0-fixes`».
+
+**Order:** T1, T2, T3 together (one commit `feat(auth): ...`), then T4 (`test: ...`), T5 (`test(auth): ...`), T6 (`docs: ...`). T4 must land in the same run as T1, because T1 alone makes 30-odd old tests fail.
+
 ## 7. Deploy order (needs the user's go-ahead)
 
 Production is old (plan 0001 scope) and will get plans 0001–0003 at once. Order: create the production superuser and set `.env` (`DEBUG=False`, real `SECRET_KEY`, `CORS_ALLOWED_ORIGINS=https://schedule.velab.space`) → merge backend → merge frontend the same hour. Between the two merges the old production admin cannot save (401); the public page keeps working.
