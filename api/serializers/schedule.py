@@ -8,6 +8,7 @@ from api.exceptions import (
 )
 from api.models import Semester, TimeSlot, SemesterConstraint, Lesson, StudyPlan, Room
 from api.services.calendar import slot_inputs, validate_config
+from api.services.scheduling.django_adapter import parse_constraint
 from api.services.scheduling.ledger import CONFLICT, CONSTRAINT, Violation
 from api.services.scheduling.lesson_rules import check_move
 
@@ -159,32 +160,55 @@ class SemesterConstraintSerializer(serializers.ModelSerializer):
         ]
 
     def validate(self, data):
-          teacher = data.get('teacher')
-          group = data.get('group')
-          stream = data.get('stream')
-          room = data.get('room')
-          
-          entities = [teacher, group, stream, room]
-          set_count = sum(1 for e in entities if e is not None)
-          
-          configuration = data.get('configuration', {})
-          if not configuration and self.instance:
-              configuration = self.instance.configuration
-              
-          config_type = configuration.get('type') if configuration else None
-          
-          SPECIAL_TYPES = ['sequential_lessons']
+        instance = self.instance
 
-          if set_count == 0:
-              if config_type in SPECIAL_TYPES:
-                  return data
-              else:
-                  raise serializers.ValidationError("Необхідно вказати хоча б одну сутність (викладач, група, потік або аудиторія).")
-          
-          if set_count > 1:
-              raise serializers.ValidationError("Можна вказати лише одну сутність.")
-          
-          return data
+        def effective(key):
+            if key in data:
+                return data[key]
+            if instance is not None:
+                return getattr(instance, key)
+            return None
+
+        semester = effective('semester')
+        teacher = effective('teacher')
+        group = effective('group')
+        stream = effective('stream')
+        room = effective('room')
+        configuration = effective('configuration')
+        if configuration is None:
+            configuration = {}
+        is_active = effective('is_active')
+
+        entities = [teacher, group, stream, room]
+        set_count = sum(1 for e in entities if e is not None)
+
+        config_type = configuration.get('type') if isinstance(configuration, dict) else None
+
+        SPECIAL_TYPES = ['sequential_lessons']
+
+        if set_count == 0 and config_type not in SPECIAL_TYPES:
+            raise serializers.ValidationError("Необхідно вказати хоча б одну сутність (викладач, група, потік або аудиторія).")
+
+        if set_count > 1:
+            raise serializers.ValidationError("Можна вказати лише одну сутність.")
+
+        if semester is not None:
+            candidate = SemesterConstraint(
+                id=instance.id if instance else None,
+                semester=semester,
+                teacher=teacher,
+                group=group,
+                stream=stream,
+                room=room,
+                configuration=configuration,
+                is_active=is_active,
+            )
+            plan_ids = set(
+                StudyPlan.objects.filter(semester=semester).values_list('id', flat=True)
+            )
+            parse_constraint(candidate, plan_ids)
+
+        return data
 
 
 class LessonSerializer(serializers.ModelSerializer):
