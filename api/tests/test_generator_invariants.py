@@ -9,9 +9,9 @@ from collections import defaultdict
 from datetime import date
 
 from rest_framework import status
-from rest_framework.test import APITestCase
 
 from api.models import Lesson, TimeSlot
+from api.tests.base import StaffAPITestCase
 from api.tests.factories import (
     DEFAULT_TIME_SCHEDULE,
     make_class_type,
@@ -80,7 +80,7 @@ def make_plan_set(semester, group, count, class_type_name='Семінар', amou
     return plans
 
 
-class GeneratorInvariantTests(APITestCase):
+class GeneratorInvariantTests(StaffAPITestCase):
     def generate(self, semester):
         return self.client.post(
             GENERATE_URL, {'semester_id': semester.pk}, format='json'
@@ -441,7 +441,7 @@ class GeneratorInvariantTests(APITestCase):
             self.assertEqual(count, plan.amount, f'plan {plan.pk} has {count} lessons')
 
 
-class GeneratorKnownBugTests(APITestCase):
+class GeneratorKnownBugTests(StaffAPITestCase):
     """Regression tests for the bugs fixed in plan 0002 phase 3."""
 
     def generate(self, semester):

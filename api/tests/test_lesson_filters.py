@@ -2,9 +2,9 @@
 
 from django.db import connection
 from django.test.utils import CaptureQueriesContext
-from rest_framework.test import APITestCase
 
 from api.models import Lesson
+from api.tests.base import StaffAPITestCase
 from api.tests.factories import (
     make_class_type,
     make_group,
@@ -19,13 +19,14 @@ from api.tests.factories import (
 LESSONS_URL = '/api/lessons/'
 
 
-class LessonFilterTests(APITestCase):
+class LessonFilterTests(StaffAPITestCase):
     def make_semester_with_slots(self):
         semester = make_semester()
         semester.synchronize_slots()
         return semester
 
     def setUp(self):
+        super().setUp()
         self.plan_count = 0
 
     def make_plan(self, semester, **kwargs):

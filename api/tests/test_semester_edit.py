@@ -3,9 +3,8 @@
 from datetime import date
 from unittest.mock import patch
 
-from rest_framework.test import APITestCase
-
 from api.models import Lesson, Semester, TimeSlot
+from api.tests.base import StaffAPITestCase
 from api.tests.factories import (
     DEFAULT_TIME_SCHEDULE,
     make_class_type,
@@ -34,7 +33,7 @@ def two_pair_config():
     }
 
 
-class SemesterEditTests(APITestCase):
+class SemesterEditTests(StaffAPITestCase):
     def make_semester_with_slots(self, config=None):
         semester = make_semester(
             start_date=SHORT_START,

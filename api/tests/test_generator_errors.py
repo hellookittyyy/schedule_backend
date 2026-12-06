@@ -6,10 +6,10 @@ from unittest.mock import patch
 from django.db import connection
 from django.test.utils import CaptureQueriesContext
 from rest_framework import status
-from rest_framework.test import APITestCase
 
 from api.models import Lesson, TimeSlot
 from api.services.generator import ScheduleGenerator
+from api.tests.base import StaffAPITestCase
 from api.tests.factories import (
     DEFAULT_TIME_SCHEDULE,
     make_class_type,
@@ -65,7 +65,7 @@ def make_fixture(name='Семестр 1', amount=1, **semester_kwargs):
     return semester, room, group, plan
 
 
-class GeneratorErrorTests(APITestCase):
+class GeneratorErrorTests(StaffAPITestCase):
     def generate(self, payload):
         return self.client.post(GENERATE_URL, payload, format='json')
 
