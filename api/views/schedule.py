@@ -1,3 +1,4 @@
+from django.db import transaction
 from rest_framework import status, viewsets, filters
 from rest_framework.decorators import action
 from rest_framework.response import Response
@@ -5,6 +6,7 @@ from django_filters.rest_framework import DjangoFilterBackend
 from api.models import Semester, TimeSlot, SemesterConstraint, Lesson
 from api.serializers import SemesterSerializer, TimeSlotSerializer, SemesterConstraintSerializer, LessonSerializer
 from api.filters import LessonFilter
+from api.services.scheduling.lesson_rules import slot_report
 
 class SemesterViewSet(viewsets.ModelViewSet):
     queryset = Semester.objects.all()
@@ -88,3 +90,15 @@ class LessonViewSet(viewsets.ModelViewSet):
     filterset_fields = ['study_plan', 'time_slot', 'room', 'is_locked']
     ordering_fields = ['time_slot__date', 'time_slot__start_time']
     filterset_class = LessonFilter
+
+    @transaction.atomic
+    def create(self, request, *args, **kwargs):
+        return super().create(request, *args, **kwargs)
+
+    @transaction.atomic
+    def update(self, request, *args, **kwargs):
+        return super().update(request, *args, **kwargs)
+
+    @action(detail=True, methods=['get'])
+    def slots(self, request, pk=None):
+        return Response(slot_report(self.get_object()))

@@ -1,7 +1,9 @@
 from django.db import transaction
 from rest_framework import serializers
-from api.exceptions import ScheduleExists
+from api.exceptions import ScheduleExists, LessonConflict, ConstraintViolation
 from api.models import Semester, TimeSlot, SemesterConstraint, Lesson, StudyPlan, Room
+from api.services.scheduling.ledger import CONFLICT, CONSTRAINT, Violation
+from api.services.scheduling.lesson_rules import check_move
 
 class TimeSlotSerializer(serializers.ModelSerializer):
     class Meta:
@@ -183,3 +185,55 @@ class LessonSerializer(serializers.ModelSerializer):
             'study_plan_details',
             'room_details',
         ]
+        validators = []
+
+    def validate(self, attrs):
+        instance = self.instance
+        if instance is not None:
+            if 'study_plan' in attrs and attrs['study_plan'] != instance.study_plan:
+                raise serializers.ValidationError({
+                    'study_plan': ['Навчальний план заняття змінювати не можна'],
+                })
+            moving = (
+                'time_slot' in attrs and attrs['time_slot'] != instance.time_slot
+            ) or ('room' in attrs and attrs['room'] != instance.room)
+            if not moving:
+                return attrs
+            if instance.is_locked:
+                raise LessonConflict([
+                    Violation(
+                        'lesson_locked',
+                        CONFLICT,
+                        'Заняття закріплене: спершу зніміть закріплення',
+                    ),
+                ])
+            study_plan = instance.study_plan
+            slot = attrs.get('time_slot', instance.time_slot)
+            current_room = instance.room
+            exclude = instance.id
+        else:
+            study_plan = attrs['study_plan']
+            slot = attrs.get('time_slot')
+            current_room = None
+            exclude = None
+
+        requested_room = attrs.get('room') if 'room' in attrs else None
+        if slot is None:
+            attrs['room'] = None
+            return attrs
+
+        result = check_move(
+            study_plan=study_plan,
+            slot=slot,
+            current_room=current_room,
+            requested_room=requested_room,
+            exclude_lesson_id=exclude,
+        )
+        conflicts = [v for v in result.violations if v.level == CONFLICT]
+        if conflicts:
+            raise LessonConflict(conflicts)
+        constraints = [v for v in result.violations if v.level == CONSTRAINT]
+        if constraints and self.initial_data.get('confirm_constraints') is not True:
+            raise ConstraintViolation(constraints)
+        attrs['room'] = result.room
+        return attrs
