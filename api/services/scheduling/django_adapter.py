@@ -25,6 +25,34 @@ CONSTRAINT_TYPES = {
 
 
 def build_snapshot(semester) -> Snapshot:
+    return _build(
+        semester,
+        occupied_lessons=Lesson.objects.filter(
+            study_plan__semester=semester, is_locked=True
+        )
+        .select_related("time_slot")
+        .order_by("study_plan_id", "time_slot__date", "time_slot__period_number", "id"),
+        require_slots=True,
+    )
+
+
+def build_occupancy_snapshot(semester, exclude_lesson_id=None) -> Snapshot:
+    """Snapshot with every placed lesson of the semester booked as occupied."""
+    lessons = Lesson.objects.filter(
+        study_plan__semester=semester, time_slot__isnull=False
+    ).select_related("time_slot")
+    if exclude_lesson_id is not None:
+        lessons = lessons.exclude(id=exclude_lesson_id)
+    return _build(
+        semester,
+        occupied_lessons=lessons.order_by(
+            "study_plan_id", "time_slot__date", "time_slot__period_number", "id"
+        ),
+        require_slots=False,
+    )
+
+
+def _build(semester, *, occupied_lessons, require_slots) -> Snapshot:
     plans = list(
         StudyPlan.objects.filter(semester=semester)
         .select_related(
@@ -41,11 +69,7 @@ def build_snapshot(semester) -> Snapshot:
     if not plans:
         raise NoStudyPlans()
 
-    locked_lessons = list(
-        Lesson.objects.filter(study_plan__semester=semester, is_locked=True)
-        .select_related("time_slot")
-        .order_by("study_plan_id", "time_slot__date", "time_slot__period_number", "id")
-    )
+    occupied_lessons = list(occupied_lessons)
     slots = [
         _slot_spec(slot)
         for slot in TimeSlot.objects.filter(
@@ -56,7 +80,7 @@ def build_snapshot(semester) -> Snapshot:
     locked_counts = defaultdict(int)
     locked = []
     locked_slots = {}
-    for lesson in locked_lessons:
+    for lesson in occupied_lessons:
         locked_counts[lesson.study_plan_id] += 1
         locked.append(
             LockedPlacement(lesson.study_plan_id, lesson.time_slot_id, lesson.room_id)
@@ -67,7 +91,7 @@ def build_snapshot(semester) -> Snapshot:
 
     plan_specs = [_plan_spec(plan, locked_counts[plan.id]) for plan in plans]
 
-    if not slots and any(plan.remaining > 0 for plan in plan_specs):
+    if require_slots and not slots and any(plan.remaining > 0 for plan in plan_specs):
         raise NoTimeSlots()
 
     rooms = [
