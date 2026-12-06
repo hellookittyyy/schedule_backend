@@ -24,6 +24,7 @@ _Avoid_: restriction, rule (alone)
 
 **Chain**:
 A constraint that a follower study plan's lessons come after its leader study plan's lessons, separated by a gap measured in periods.
+On a manual move only the follower is checked, and any placed leader lesson that fits the gap satisfies it.
 _Avoid_: sequence, dependency
 
 ## Timetable
@@ -51,3 +52,27 @@ _Avoid_: busy-ness, load (for a single slot)
 **Generation**:
 Replacing all unlocked lessons of a semester with new placements computed from its study plans, constraints and locked lessons.
 _Avoid_: auto-schedule, rebuild
+
+## Checks
+
+**Staff user**:
+A user with `is_staff`: the only one who may change data through the API, while everyone may read.
+_Avoid_: admin (alone), editor
+
+**Conflict**:
+A violation that makes a placement impossible (teacher, group, stream or room already busy; wrong room type or too small; slot unavailable or in another semester; no free room; locked lesson) and is always refused.
+_Avoid_: clash, collision
+
+**Constraint violation**:
+A placement that breaks a semester constraint (day off, time block, daily maximum, chain order, one exam per day) and is refused unless the staff user confirms it.
+_Avoid_: soft conflict, warning
+
+**Override**:
+Confirming a constraint violation on a manual move with `confirm_constraints`; it never applies to conflicts.
+
+**Slot report**:
+For one lesson, every available slot of its semester marked free, constraint or conflict, with the reasons and a count per reason, explaining why the lesson is unplaced.
+
+**Feasibility issue**:
+A reason found before generation why the semester's data cannot be placed in full (a teacher or group with more lessons than usable slots, a study plan no room can hold) or may be hard to place (a room type with fewer room-slots than lessons).
+_Avoid_: error, validation error
