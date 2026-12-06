@@ -61,3 +61,7 @@ The frontend (`../schedule_frontend/assets/js/api.js`) depends on this API. Chan
 ## Plans
 
 Plans live in `docs/plans/NNNN-short-name.md` (numbered per repo). Each one has a header table (Status, Repo/branch, Source, Scope). Keep the Status line current as phases land. A plan driven by frontend work links to the frontend plan it comes from.
+
+## What goes into git
+
+Only the app (`api/`, `config/`, `manage.py`, `requirements.txt`), deploy files, `.env.example` and project docs (`docs/`, `README.md`, `GLOSSARY.md`, `CLAUDE.md`). Virtualenvs, `.env`, databases and their backups, tool configs (`.claude/`) and one-off scripts stay local; `.gitignore` covers them. Before committing, check `git status` for files that don't belong.
