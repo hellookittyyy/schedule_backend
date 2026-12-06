@@ -112,6 +112,20 @@ class AccessTests(APITestCase):
         self.assertEqual(missing.status_code, status.HTTP_400_BAD_REQUEST)
         self.assertEqual(missing.json()['code'], 'invalid_credentials')
 
+    def test_login_malformed_payloads_return_json_400(self):
+        url = reverse('auth-login')
+        cases = [
+            {'data': [], 'format': 'json'},
+            {'data': '"abc"', 'content_type': 'application/json'},
+            {'data': {'username': 'staff', 'password': 123}, 'format': 'json'},
+        ]
+        for case in cases:
+            with self.subTest(payload=case):
+                response = self.client.post(url, **case)
+                self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST, response.content)
+                self.assertTrue(response['Content-Type'].startswith('application/json'), response['Content-Type'])
+                self.assertEqual(response.json()['code'], 'invalid_credentials')
+
     def test_login_non_staff_is_rejected_without_token(self):
         response = self.client.post(
             reverse('auth-login'),

@@ -31,9 +31,10 @@ class LoginView(APIView):
     throttle_scope = 'login'
 
     def post(self, request):
-        username = request.data.get('username')
-        password = request.data.get('password')
-        if not username or not password:
+        data = request.data if isinstance(request.data, dict) else {}
+        username = data.get('username')
+        password = data.get('password')
+        if not isinstance(username, str) or not isinstance(password, str) or not username or not password:
             return Response(INVALID_CREDENTIALS, status=status.HTTP_400_BAD_REQUEST)
 
         user = authenticate(request, username=username, password=password)
