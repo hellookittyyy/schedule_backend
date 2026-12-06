@@ -207,6 +207,13 @@ class LessonSerializer(serializers.ModelSerializer):
                         'Заняття закріплене: спершу зніміть закріплення',
                     ),
                 ])
+            if (
+                'room' in attrs
+                and attrs['room'] is None
+                and 'time_slot' not in attrs
+            ):
+                attrs['room'] = None
+                return attrs
             study_plan = instance.study_plan
             slot = attrs.get('time_slot', instance.time_slot)
             current_room = instance.room

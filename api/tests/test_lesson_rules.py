@@ -417,3 +417,44 @@ class LessonRuleTests(StaffAPITestCase):
             self.assertEqual(response.status_code, 200)
 
         self.assertEqual(len(second), len(first))
+
+    def test_19_explicit_room_clear(self):
+        response = self.patch({'room': None})
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIsNone(response.data['room'])
+        self.lesson.refresh_from_db()
+        self.assertIsNone(self.lesson.room)
+        self.assertEqual(self.lesson.time_slot_id, self.s1.id)
+
+    def test_20_create_with_slot_assigns_room(self):
+        plan = make_study_plan(
+            self.semester,
+            teacher=make_teacher(name='Петренко П. П.'),
+            group=make_group(name='Г-2', amount=20),
+        )
+
+        response = self.client.post(
+            '/api/lessons/',
+            {'study_plan': plan.id, 'time_slot': self.s2.id},
+            format='json',
+        )
+
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(response.data['room'], self.room.id)
+
+    def test_21_create_without_slot_has_no_room(self):
+        plan = make_study_plan(
+            self.semester,
+            teacher=make_teacher(name='Петренко П. П.'),
+            group=make_group(name='Г-3', amount=20),
+        )
+
+        response = self.client.post(
+            '/api/lessons/',
+            {'study_plan': plan.id},
+            format='json',
+        )
+
+        self.assertEqual(response.status_code, 201)
+        self.assertIsNone(response.data['room'])
