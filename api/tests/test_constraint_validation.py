@@ -1,5 +1,9 @@
 """Validation of semester constraints at save time (plan 0004 T5)."""
 
+from io import StringIO
+
+from django.core.management import call_command
+from django.core.management.base import CommandError
 from rest_framework import status
 
 from api.models import SemesterConstraint
@@ -199,3 +203,70 @@ class ConstraintValidationTests(StaffAPITestCase):
             {'configuration': {'type': 'day_off', 'days': [3]}},
         )
         self.assertEqual(response.status_code, status.HTTP_200_OK, response.content)
+
+
+class CheckConstraintsCommandTests(StaffAPITestCase):
+    def setUp(self):
+        super().setUp()
+        self.semester = make_semester(name='Семестр C')
+        self.teacher = make_teacher()
+
+    def run_command(self):
+        stdout = StringIO()
+        call_command('check_constraints', stdout=stdout)
+        return stdout.getvalue()
+
+    def test_invalid_constraint_is_listed_and_fails(self):
+        invalid = make_constraint(
+            self.semester,
+            {'type': 'day_off', 'days': [8]},
+            teacher=self.teacher,
+        )
+        valid = make_constraint(
+            self.semester,
+            {'type': 'day_off', 'days': [1]},
+            teacher=self.teacher,
+        )
+        stdout = StringIO()
+        with self.assertRaises(CommandError) as caught:
+            call_command('check_constraints', stdout=stdout)
+        self.assertEqual(str(caught.exception), 'Некоректних обмежень: 1')
+        lines = [
+            line
+            for line in stdout.getvalue().splitlines()
+            if line.strip()
+        ]
+        self.assertEqual(len(lines), 1)
+        fields = lines[0].split('\t')
+        self.assertEqual(fields[0], str(invalid.id))
+        self.assertEqual(fields[1], str(self.semester.id))
+        self.assertEqual(fields[2], 'day_off')
+        self.assertIn('"days"', fields[3])
+        self.assertFalse(
+            any(line.startswith(f'{valid.id}\t') for line in lines)
+        )
+
+    def test_all_valid_constraints_pass(self):
+        make_constraint(
+            self.semester, {'type': 'day_off', 'days': [2]}, teacher=self.teacher
+        )
+        make_constraint(
+            self.semester, {'type': 'day_off', 'days': [3]}, teacher=self.teacher
+        )
+        stdout = self.run_command()
+        self.assertIn('Усі обмеження коректні (2)', stdout)
+
+    def test_inactive_invalid_constraint_is_listed(self):
+        invalid = make_constraint(
+            self.semester,
+            {'type': 'day_off', 'days': [9]},
+            teacher=self.teacher,
+            is_active=False,
+        )
+        stdout = StringIO()
+        with self.assertRaises(CommandError):
+            call_command('check_constraints', stdout=stdout)
+        self.assertIn(
+            f'{invalid.id}\t{self.semester.id}\tday_off\t',
+            stdout.getvalue(),
+        )
