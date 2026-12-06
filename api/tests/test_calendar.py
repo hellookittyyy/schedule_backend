@@ -213,6 +213,23 @@ class ValidateConfigTests(SimpleTestCase):
         config = make_config(time_schedule="bad", day_time_excluded={"Monday": [99]})
         self.assertEqual(fields(validate_config(config, START, END)), ["time_schedule"])
 
+    def test_period_errors_have_no_none_limit_when_schedule_invalid(self):
+        config = make_config(time_schedule="bad", day_time_excluded={"Monday": "x"})
+        errors = validate_config(config, START, END)
+        self.assertEqual(fields(errors), ["time_schedule"])
+        self.assertFalse(any("None" in error.detail for error in errors))
+
+    def test_iso_week_date_rejected_in_excluded(self):
+        errors = validate_config(make_config(dates_excluded=["2026-W36-2"]), START, END)
+        self.assertEqual(fields(errors), ["dates_excluded[0]"])
+        self.assertEqual(errors[0].detail, "Дата має бути у форматі РРРР-ММ-ДД")
+
+    def test_iso_week_date_rejected_in_date_time_excluded(self):
+        config = make_config(date_time_excluded={"2026-W36-2": [1]})
+        errors = validate_config(config, START, END)
+        self.assertEqual(fields(errors), ["date_time_excluded.2026-W36-2"])
+        self.assertEqual(errors[0].detail, "Дата має бути у форматі РРРР-ММ-ДД")
+
     def test_date_time_excluded_not_dict(self):
         errors = validate_config(make_config(date_time_excluded=[]), START, END)
         self.assertEqual(fields(errors), ["date_time_excluded"])
@@ -369,6 +386,14 @@ class SlotInputsTests(SimpleTestCase):
         self.assertNotEqual(
             slot_inputs(make_config()),
             slot_inputs(make_config(time_schedule=[["09:00", "10:20"]])),
+        )
+        self.assertNotEqual(
+            slot_inputs(make_config()),
+            slot_inputs(make_config(dates_included=["2026-09-13"])),
+        )
+        self.assertNotEqual(
+            slot_inputs(make_config()),
+            slot_inputs(make_config(date_time_excluded={"2026-09-10": [1]})),
         )
 
     def test_does_not_raise_on_malformed_config(self):

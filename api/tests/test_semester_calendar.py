@@ -148,6 +148,24 @@ class SemesterCalendarTests(StaffAPITestCase):
         self.assertFalse(self.slots(semester).filter(date=HOLIDAY).exists())
         self.assertEqual(self.slots(semester).count(), (9 - 1) * PERIODS)
 
+    def test_patch_invalid_config_without_lessons_returns_400(self):
+        semester = self.synchronised_semester()
+        config_before = deepcopy(semester.configuration)
+        slots_before = self.slot_ids(semester)
+
+        response = self.client.patch(
+            f'/api/semesters/{semester.pk}/',
+            {'generation_config': config_with(weekends=['Funday'])},
+            format='json',
+        )
+
+        self.assertEqual(response.status_code, 400, response.content)
+        self.assertEqual(response.data['code'], 'invalid_calendar')
+        self.assertEqual(response.data['errors'][0]['field'], 'weekends')
+        semester.refresh_from_db()
+        self.assertEqual(semester.configuration, config_before)
+        self.assertEqual(self.slot_ids(semester), slots_before)
+
     def test_patch_added_holiday_with_lessons_without_confirm_conflicts(self):
         semester = self.synchronised_semester()
         plan = make_study_plan(semester, class_type=make_class_type(name='Семінар'))
@@ -172,6 +190,60 @@ class SemesterCalendarTests(StaffAPITestCase):
             lessons_before,
         )
         self.assertEqual(self.slots(semester).filter(date=HOLIDAY).count(), PERIODS)
+        self.assertTrue(Lesson.objects.filter(pk=lesson.pk).exists())
+
+    def test_patch_changed_dates_included_with_lessons_conflicts(self):
+        semester = self.synchronised_semester()
+        plan = make_study_plan(semester, class_type=make_class_type(name='Семінар'))
+        lesson = make_lesson(plan, time_slot=self.slots(semester).first())
+        config_before = deepcopy(semester.configuration)
+        slots_before = self.slot_ids(semester)
+        lessons_before = list(Lesson.objects.values_list('id', 'time_slot_id', 'is_locked'))
+
+        response = self.client.patch(
+            f'/api/semesters/{semester.pk}/',
+            {'generation_config': config_with(dates_included=[SATURDAY.isoformat()])},
+            format='json',
+        )
+
+        self.assertEqual(response.status_code, 409, response.content)
+        self.assertEqual(response.data['code'], 'schedule_exists')
+        semester.refresh_from_db()
+        self.assertEqual(semester.configuration, config_before)
+        self.assertEqual(self.slot_ids(semester), slots_before)
+        self.assertEqual(
+            list(Lesson.objects.values_list('id', 'time_slot_id', 'is_locked')),
+            lessons_before,
+        )
+        self.assertTrue(Lesson.objects.filter(pk=lesson.pk).exists())
+
+    def test_patch_changed_date_time_excluded_with_lessons_conflicts(self):
+        semester = self.synchronised_semester()
+        plan = make_study_plan(semester, class_type=make_class_type(name='Семінар'))
+        lesson = make_lesson(plan, time_slot=self.slots(semester).first())
+        config_before = deepcopy(semester.configuration)
+        slots_before = self.slot_ids(semester)
+        lessons_before = list(Lesson.objects.values_list('id', 'time_slot_id', 'is_locked'))
+
+        response = self.client.patch(
+            f'/api/semesters/{semester.pk}/',
+            {
+                'generation_config': config_with(
+                    date_time_excluded={THURSDAY_1.isoformat(): [1]}
+                )
+            },
+            format='json',
+        )
+
+        self.assertEqual(response.status_code, 409, response.content)
+        self.assertEqual(response.data['code'], 'schedule_exists')
+        semester.refresh_from_db()
+        self.assertEqual(semester.configuration, config_before)
+        self.assertEqual(self.slot_ids(semester), slots_before)
+        self.assertEqual(
+            list(Lesson.objects.values_list('id', 'time_slot_id', 'is_locked')),
+            lessons_before,
+        )
         self.assertTrue(Lesson.objects.filter(pk=lesson.pk).exists())
 
     def test_patch_added_holiday_with_confirm_rebuilds_slots(self):

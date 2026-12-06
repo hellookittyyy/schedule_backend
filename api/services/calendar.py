@@ -53,9 +53,12 @@ def _parse_date(value):
     if not isinstance(value, str) or len(value) != 10:
         return None
     try:
-        return date.fromisoformat(value)
+        parsed = date.fromisoformat(value)
     except ValueError:
         return None
+    if parsed.isoformat() != value:
+        return None
+    return parsed
 
 
 def _parse_time(value):
@@ -159,10 +162,10 @@ def validate_config(config, start, end) -> list:
     period_limit = len(time_schedule or []) if schedule_ok else None
 
     def _check_periods(field, value):
-        if not isinstance(value, list):
-            return False
         if period_limit is None:
             return True
+        if not isinstance(value, list):
+            return False
         for period in value:
             if isinstance(period, bool) or not isinstance(period, int):
                 return False

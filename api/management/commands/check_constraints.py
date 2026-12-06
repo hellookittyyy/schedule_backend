@@ -6,7 +6,7 @@ from api.services.scheduling.errors import InvalidConstraint
 
 
 class Command(BaseCommand):
-    help = 'Check every semester constraint with the generator parser (read-only)'
+    help = 'Перевіряє обмеження семестрів тим самим розбором, що й генератор (лише читання)'
 
     def handle(self, *args, **options):
         plan_ids_by_semester = {}
