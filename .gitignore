@@ -26,3 +26,8 @@ db.sqlite3.bak-*
 .DS_Store
 Thumbs.db
 populate_slugs.py
+
+# Local only: Claude instructions, glossary, plans and working docs
+CLAUDE.md
+GLOSSARY.md
+docs/
