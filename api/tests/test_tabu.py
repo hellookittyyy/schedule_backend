@@ -21,7 +21,7 @@ from api.services.scheduling.snapshot import (
     TimeBlock,
     TeacherUnwanted,
 )
-from api.services.scheduling.tabu import TabuSettings, optimise
+from api.services.scheduling.tabu import TabuSettings, _Search, optimise
 from api.tests.test_scheduling_core import (
     make_plan,
     make_room,
@@ -330,3 +330,18 @@ class TabuTests(SimpleTestCase):
         assert_valid(case, result.placed)
         pairs = [(plan_id, slot_id) for plan_id, slot_id, _ in result.placed]
         self.assertEqual(len(pairs), len(set(pairs)))
+
+    def test_place_skips_same_plan_ejection(self):
+        snap = make_snapshot(
+            [make_plan(1, teacher_id=1, group_id=1, remaining=2)],
+            [make_slot(1)],
+            [make_room(1), make_room(2)],
+        )
+        search = _Search(snap, plan_semester(snap), TabuSettings(seed=1))
+        unplaced = next(
+            index for index, lesson in enumerate(search.lessons) if lesson.slot is None
+        )
+        before = search.placed_lessons()
+        self.assertIsNone(search.try_move(("place", unplaced, snap.slots[0])))
+        self.assertEqual(search.placed_lessons(), before)
+        self.assertIsNone(search.lessons[unplaced].slot)
