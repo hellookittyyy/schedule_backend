@@ -85,6 +85,7 @@ class _Search:
         self.lessons.extend(
             _Lesson(self.plans[plan_id]) for plan_id in start.unassigned
         )
+        self._unplaced = len(self.lessons)
         self.by_slot: dict[int, set[int]] = {}
         for index, (_, slot_id, room_id) in enumerate(start.placed):
             slot = self.slot(slot_id)
@@ -101,8 +102,7 @@ class _Search:
         return self.lessons[index].plan.id not in self.fixed
 
     def key(self) -> tuple[int, float]:
-        unplaced = sum(1 for lesson in self.lessons if lesson.slot is None)
-        return (unplaced, round(self.penalty.total, 6))
+        return (self._unplaced, round(self.penalty.total, 6))
 
     def placed_lessons(self) -> list[tuple[int, int, int] | None]:
         return [
@@ -119,6 +119,7 @@ class _Search:
         self.by_slot.setdefault(slot.id, set()).add(index)
         lesson.slot = slot
         lesson.room = room
+        self._unplaced -= 1
 
     def _take_out(self, index: int) -> None:
         lesson = self.lessons[index]
@@ -131,6 +132,7 @@ class _Search:
             del self.by_slot[slot.id]
         lesson.slot = None
         lesson.room = None
+        self._unplaced += 1
 
     def _room_for(self, plan, slot: SlotSpec):
         if not self.ledger.fits(plan, slot, ignore_daily_balance=True):

@@ -241,6 +241,7 @@ class TabuTests(SimpleTestCase):
     def test_history_and_best_breakdown(self):
         case = known_case()
         start = plan_semester(case)
+        self.assertEqual(start.unassigned, [])
         result = optimise(
             case,
             start,
@@ -248,12 +249,25 @@ class TabuTests(SimpleTestCase):
         )
         self.assertEqual(result.history, sorted(result.history, reverse=True))
         self.assertEqual(len(result.history), result.iterations)
+        self.assertEqual(result.history[-1], result.best.total)
         expected = evaluate(
             case,
             [(plan_id, slot_id) for plan_id, slot_id, _ in result.placed],
             TabuSettings().weights,
         )
         self.assertEqual(result.best, expected)
+
+    def test_history_can_rise_when_a_place_beats_a_soft_gain(self):
+        case = ejection_case()
+        start = plan_semester(case)
+        result = optimise(
+            case,
+            start,
+            TabuSettings(seed=1, max_iterations=200, time_budget=60),
+        )
+        self.assertEqual(result.history[0], result.start.total)
+        self.assertGreater(result.history[-1], result.start.total)
+        self.assertEqual(result.unassigned, [])
 
     def test_stops_by_time(self):
         case = build_case()
