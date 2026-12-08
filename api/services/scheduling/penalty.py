@@ -3,6 +3,7 @@
 Deliberately Django-free: the optimiser feeds this module plain snapshots.
 """
 
+import math
 from collections import Counter
 from dataclasses import dataclass
 
@@ -29,9 +30,13 @@ class PenaltyWeights:
             raw = value[name]
             if isinstance(raw, bool) or not isinstance(raw, (int, float)):
                 continue
-            if raw < 0:
+            try:
+                number = float(raw)
+            except OverflowError:
                 continue
-            kwargs[name] = float(raw)
+            if not math.isfinite(number) or number < 0:
+                continue
+            kwargs[name] = number
         if "late_from" in value:
             raw = value["late_from"]
             if not isinstance(raw, bool) and isinstance(raw, int) and raw >= 1:

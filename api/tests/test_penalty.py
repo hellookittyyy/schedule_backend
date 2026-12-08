@@ -240,6 +240,18 @@ class WeightsFromConfigTests(SimpleTestCase):
         )
         self.assertEqual(weights, PenaltyWeights())
 
+    def test_non_finite_and_overflowing_weights_are_ignored(self):
+        cases = (
+            {"late": 10**309},
+            {"late": float("nan")},
+            {"group_gaps": float("inf")},
+        )
+        for value in cases:
+            with self.subTest(value=value):
+                weights = PenaltyWeights.from_config(value)
+                self.assertIsInstance(weights, PenaltyWeights)
+                self.assertEqual(weights, PenaltyWeights())
+
 
 class BreakdownTests(SimpleTestCase):
     def test_as_dict_has_the_six_component_keys(self):
