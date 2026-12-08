@@ -1,8 +1,8 @@
 from django.db import models, transaction
 from django.utils.translation import gettext_lazy as _
 from django.core.exceptions import ValidationError
-import calendar
-from datetime import timedelta, datetime
+
+from api.services.calendar import plan_slots
 
 class Semester(models.Model):
     name = models.CharField(max_length=150, verbose_name="Назва семестру")
@@ -31,21 +31,6 @@ class Semester(models.Model):
         verbose_name_plural = "Семестри"
     
     def synchronize_slots(self, force_delete=False):
-        # 1. Гнучке зчитування: шукаємо або в корені, або в generation_config
-        config = self.configuration or {}
-        if 'generation_config' in config:
-            config = config['generation_config'] or {}
-
-        time_schedule = config.get('time_schedule') or []
-        weekends = config.get('weekends') or []
-
-        # 2. Мапінг днів тижня
-        day_map = {
-            "Monday": 1, "Tuesday": 2, "Wednesday": 3, "Thursday": 4,
-            "Friday": 5, "Saturday": 6, "Sunday": 7
-        }
-        exclude_days = [day_map[day] for day in weekends if day in day_map]
-
         with transaction.atomic():
             # Перевірка на наявність розкладу, щоб не видалити випадково
             existing_lessons = Lesson.objects.filter(study_plan__semester=self)
@@ -57,29 +42,19 @@ class Semester(models.Model):
                 existing_lessons.filter(is_locked=False).delete()
 
             valid_slot_ids = []
-            current_date = self.start_date
 
-            while current_date <= self.end_date:
-                day_of_week = current_date.isoweekday()
-
-                if day_of_week not in exclude_days:
-                    # Динамічно створюємо стільки пар, скільки в масиві
-                    for p_num, times in enumerate(time_schedule, start=1):
-                        start_t, end_t = times
-
-                        slot, _ = TimeSlot.objects.update_or_create(
-                            semester=self,
-                            date=current_date,
-                            period_number=p_num,
-                            defaults={
-                                'start_time': start_t,
-                                'end_time': end_t,
-                                'is_available': True
-                            }
-                        )
-                        valid_slot_ids.append(slot.id)
-
-                current_date += timedelta(days=1)
+            for planned in plan_slots(self.configuration, self.start_date, self.end_date):
+                slot, _ = TimeSlot.objects.update_or_create(
+                    semester=self,
+                    date=planned.date,
+                    period_number=planned.period,
+                    defaults={
+                        'start_time': planned.start,
+                        'end_time': planned.end,
+                        'is_available': planned.is_available,
+                    }
+                )
+                valid_slot_ids.append(slot.id)
 
             # Видаляємо старі слоти, якщо кількість пар зменшилась.
             # Закріплені заняття на них не видаляємо, а знімаємо зі слота.

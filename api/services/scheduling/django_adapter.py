@@ -228,6 +228,85 @@ def _plan_spec(plan, locked_count) -> PlanSpec:
     )
 
 
+def parse_constraint(constraint, plan_ids):
+    config = constraint.configuration
+    if not isinstance(config, dict):
+        _invalid(constraint, None, "невідомий тип")
+    ctype = config.get("type")
+    if ctype not in CONSTRAINT_TYPES:
+        _invalid(constraint, ctype, "невідомий тип")
+
+    if ctype == "day_off":
+        scope, entity_id = _single_scope(constraint, ctype)
+        if scope == "room":
+            return ("warnings", _warn_room_scope(constraint, ctype))
+        days = config.get("days")
+        if not isinstance(days, list) or not all(
+            _is_int(day) and 1 <= day <= 7 for day in days
+        ):
+            _invalid(
+                constraint, ctype, 'поле "days" має бути списком днів тижня 1..7'
+            )
+        return ("day_offs", DayOff(scope, entity_id, tuple(days)))
+
+    if ctype == "time_block":
+        scope, entity_id = _single_scope(constraint, ctype)
+        if scope == "room":
+            return ("warnings", _warn_room_scope(constraint, ctype))
+        blocks = ()
+        if "value" in config:
+            value = config["value"]
+            if not isinstance(value, dict):
+                _invalid(
+                    constraint,
+                    ctype,
+                    'поле "value" має бути словником днів тижня',
+                )
+            blocks = tuple(
+                _time_block_entries(constraint, ctype, value)
+            )
+        return ("time_blocks", TimeBlock(scope, entity_id, blocks))
+
+    if ctype == "max_daily_lessons":
+        scope, entity_id = _single_scope(constraint, ctype)
+        limit = config.get("value", 4)
+        if not _is_int(limit) or limit <= 0:
+            _invalid(
+                constraint,
+                ctype,
+                'поле "value" має бути додатним цілим числом',
+            )
+        return ("max_daily", MaxDaily(scope, entity_id, limit))
+
+    value = config.get("value")
+    if not isinstance(value, dict):
+        _invalid(constraint, ctype, 'поле "value" має бути словником')
+    leader_id = value.get("leader_plan_id")
+    follower_id = value.get("follower_plan_id")
+    if leader_id in (None, "") or follower_id in (None, ""):
+        return ("warnings", _unfinished_chain_warning(constraint))
+    if not _is_int(leader_id) or leader_id not in plan_ids:
+        _invalid(
+            constraint,
+            ctype,
+            "план лідера не знайдено в семестрі",
+        )
+    if not _is_int(follower_id) or follower_id not in plan_ids:
+        _invalid(
+            constraint,
+            ctype,
+            "план послідовника не знайдено в семестрі",
+        )
+    gap = value.get("time_gap")
+    if not _is_int(gap) or gap < 0:
+        _invalid(
+            constraint,
+            ctype,
+            'поле "time_gap" має бути цілим числом >= 0',
+        )
+    return ("chains", Chain(leader_id, follower_id, gap))
+
+
 def _parse_constraints(constraints, plan_ids):
     parsed = {
         "day_offs": [],
@@ -238,89 +317,8 @@ def _parse_constraints(constraints, plan_ids):
     }
 
     for constraint in constraints:
-        config = constraint.configuration
-        if not isinstance(config, dict):
-            _invalid(constraint, None, "невідомий тип")
-        ctype = config.get("type")
-        if ctype not in CONSTRAINT_TYPES:
-            _invalid(constraint, ctype, "невідомий тип")
-
-        if ctype == "day_off":
-            scope, entity_id = _single_scope(constraint, ctype)
-            if scope == "room":
-                _warn_room_scope(parsed, constraint, ctype)
-                continue
-            days = config.get("days")
-            if not isinstance(days, list) or not all(
-                _is_int(day) and 1 <= day <= 7 for day in days
-            ):
-                _invalid(
-                    constraint, ctype, 'поле "days" має бути списком днів тижня 1..7'
-                )
-            parsed["day_offs"].append(DayOff(scope, entity_id, tuple(days)))
-
-        elif ctype == "time_block":
-            scope, entity_id = _single_scope(constraint, ctype)
-            if scope == "room":
-                _warn_room_scope(parsed, constraint, ctype)
-                continue
-            blocks = ()
-            if "value" in config:
-                value = config["value"]
-                if not isinstance(value, dict):
-                    _invalid(
-                        constraint,
-                        ctype,
-                        'поле "value" має бути словником днів тижня',
-                    )
-                blocks = tuple(
-                    _time_block_entries(constraint, ctype, value)
-                )
-            parsed["time_blocks"].append(TimeBlock(scope, entity_id, blocks))
-
-        elif ctype == "max_daily_lessons":
-            scope, entity_id = _single_scope(constraint, ctype)
-            limit = config.get("value", 4)
-            if not _is_int(limit) or limit <= 0:
-                _invalid(
-                    constraint,
-                    ctype,
-                    'поле "value" має бути додатним цілим числом',
-                )
-            parsed["max_daily"].append(MaxDaily(scope, entity_id, limit))
-
-        else:
-            value = config.get("value")
-            if not isinstance(value, dict):
-                _invalid(constraint, ctype, 'поле "value" має бути словником')
-            leader_id = value.get("leader_plan_id")
-            follower_id = value.get("follower_plan_id")
-            if leader_id in (None, "") or follower_id in (None, ""):
-                parsed["warnings"].append(
-                    f"Ланцюжок №{constraint.id} пропущено: "
-                    "не обрано лідера або послідовника"
-                )
-                continue
-            if not _is_int(leader_id) or leader_id not in plan_ids:
-                _invalid(
-                    constraint,
-                    ctype,
-                    "план лідера не знайдено в семестрі",
-                )
-            if not _is_int(follower_id) or follower_id not in plan_ids:
-                _invalid(
-                    constraint,
-                    ctype,
-                    "план послідовника не знайдено в семестрі",
-                )
-            gap = value.get("time_gap")
-            if not _is_int(gap) or gap < 0:
-                _invalid(
-                    constraint,
-                    ctype,
-                    'поле "time_gap" має бути цілим числом >= 0',
-                )
-            parsed["chains"].append(Chain(leader_id, follower_id, gap))
+        bucket, item = parse_constraint(constraint, plan_ids)
+        parsed[bucket].append(item)
 
     return {
         "day_offs": tuple(parsed["day_offs"]),
@@ -381,16 +379,31 @@ def _single_scope(constraint, ctype):
     return entities[0]
 
 
-def _warn_room_scope(parsed, constraint, ctype):
-    parsed["warnings"].append(
-        f"Обмеження №{constraint.id} ({ctype}, {_entity(constraint)}) "
+def _warn_room_scope(constraint, ctype):
+    return (
+        f"{_constraint_label(constraint)} ({ctype}, {_entity(constraint)}) "
         "пропущено: обмеження для аудиторії не підтримується"
     )
 
 
+def _unfinished_chain_warning(constraint):
+    if constraint.id is None:
+        return "Ланцюжок пропущено: не обрано лідера або послідовника"
+    return (
+        f"Ланцюжок №{constraint.id} пропущено: "
+        "не обрано лідера або послідовника"
+    )
+
+
+def _constraint_label(constraint):
+    if constraint.id is None:
+        return "Обмеження"
+    return f"Обмеження №{constraint.id}"
+
+
 def _invalid(constraint, ctype, reason):
     raise InvalidConstraint(
-        f"Обмеження №{constraint.id} "
+        f"{_constraint_label(constraint)} "
         f"({ctype or 'без типу'}, {_entity(constraint)}): {reason}"
     )
 

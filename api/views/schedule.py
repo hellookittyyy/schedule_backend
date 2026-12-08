@@ -3,9 +3,11 @@ from rest_framework import status, viewsets, filters
 from rest_framework.decorators import action
 from rest_framework.response import Response
 from django_filters.rest_framework import DjangoFilterBackend
+from api.exceptions import InvalidCalendar
 from api.models import Semester, TimeSlot, SemesterConstraint, Lesson
 from api.serializers import SemesterSerializer, TimeSlotSerializer, SemesterConstraintSerializer, LessonSerializer
 from api.filters import LessonFilter
+from api.services.calendar import validate_config
 from api.services.scheduling.django_adapter import feasibility_issues
 from api.services.scheduling.lesson_rules import slot_report
 
@@ -49,6 +51,12 @@ class SemesterViewSet(viewsets.ModelViewSet):
     def sync_slots(self, request, pk=None):
         semester = self.get_object()
         force = bool(request.data.get('force_delete', False))
+
+        errors = validate_config(
+            semester.configuration, semester.start_date, semester.end_date
+        )
+        if errors:
+            raise InvalidCalendar(errors)
 
         # Перевірка на наявність розкладу, щоб не видалити випадково
         if not force and Lesson.objects.filter(study_plan__semester=semester).exists():

@@ -65,6 +65,8 @@ def exception_handler(exc, context):
                 data["code"] = code
         if getattr(exc, "violations", None) is not None and isinstance(data, dict):
             data["violations"] = exc.violations
+        if getattr(exc, "field_errors", None) is not None and isinstance(data, dict):
+            data["errors"] = exc.field_errors
         return response
 
     if isinstance(exc, (ProtectedError, RestrictedError)):
@@ -95,3 +97,13 @@ class ConstraintViolation(APIException):
     def __init__(self, violations):
         self.violations = [violation.as_dict() for violation in violations]
         super().__init__("; ".join(violation.detail for violation in violations))
+
+
+class InvalidCalendar(APIException):
+    status_code = 400
+    default_detail = "Некоректні налаштування календаря семестру"
+    default_code = "invalid_calendar"
+
+    def __init__(self, errors):
+        self.field_errors = [error.as_dict() for error in errors]
+        super().__init__()
