@@ -73,6 +73,13 @@ class LockedPlacement:
 
 
 @dataclass(frozen=True)
+class TeacherUnwanted:
+    teacher_id: int
+    weekday: int
+    period: int
+
+
+@dataclass(frozen=True)
 class Snapshot:
     plans: tuple[PlanSpec, ...]
     slots: tuple[SlotSpec, ...]
@@ -84,3 +91,4 @@ class Snapshot:
     locked: tuple[LockedPlacement, ...] = ()
     locked_slots: tuple[SlotSpec, ...] = ()
     warnings: tuple[str, ...] = ()
+    teacher_unwanted: tuple[TeacherUnwanted, ...] = ()
