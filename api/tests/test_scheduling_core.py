@@ -971,3 +971,120 @@ class ViolationsTests(SimpleTestCase):
                 for violation in ledger.room_violations(plan, room, late)
             ],
         )
+
+
+class LedgerUnbookTests(SimpleTestCase):
+    def test_unbook_frees_teacher(self):
+        slot = make_slot(1)
+        first = make_plan(1, teacher_id=7, group_id=1)
+        second = make_plan(2, teacher_id=7, group_id=2)
+        ledger = make_ledger([first, second], [slot], [])
+
+        ledger.book(first, slot, None)
+        self.assertFalse(ledger.fits(second, slot))
+
+        ledger.unbook(first, slot, None)
+        self.assertTrue(ledger.fits(second, slot))
+
+    def test_unbook_frees_group(self):
+        slot = make_slot(1)
+        first = make_plan(1, teacher_id=1, group_id=1)
+        second = make_plan(2, teacher_id=2, group_id=1)
+        ledger = make_ledger([first, second], [slot], [])
+
+        ledger.book(first, slot, None)
+        self.assertFalse(ledger.fits(second, slot))
+
+        ledger.unbook(first, slot, None)
+        self.assertTrue(ledger.fits(second, slot))
+
+    def test_unbook_frees_stream(self):
+        slot = make_slot(1)
+        first = make_plan(1, teacher_id=1, stream_id=10, group_ids=(1, 2))
+        second = make_plan(2, teacher_id=2, stream_id=10, group_ids=(3, 4))
+        ledger = make_ledger([first, second], [slot], [])
+
+        ledger.book(first, slot, None)
+        self.assertFalse(ledger.fits(second, slot))
+
+        ledger.unbook(first, slot, None)
+        self.assertTrue(ledger.fits(second, slot))
+
+    def test_unbook_frees_room(self):
+        slot = make_slot(1)
+        first = make_plan(1, teacher_id=1, group_id=1)
+        second = make_plan(2, teacher_id=2, group_id=2)
+        room = make_room(1)
+        ledger = make_ledger([first, second], [slot], [room])
+
+        ledger.book(first, slot, room)
+        self.assertFalse(ledger.room_free(room, slot))
+
+        ledger.unbook(first, slot, room)
+        self.assertTrue(ledger.room_free(room, slot))
+        self.assertTrue(ledger.fits(second, slot))
+
+    def test_unbook_frees_teacher_daily_limit(self):
+        s1, s2 = make_slot(1, period=1), make_slot(2, period=2)
+        first = make_plan(1, teacher_id=7, group_id=1)
+        second = make_plan(2, teacher_id=7, group_id=2)
+        ledger = make_ledger(
+            [first, second],
+            [s1, s2],
+            [],
+            max_daily=(MaxDaily("teacher", 7, 1),),
+        )
+
+        ledger.book(first, s1, None)
+        self.assertFalse(ledger.fits(second, s2))
+
+        ledger.unbook(first, s1, None)
+        self.assertTrue(ledger.fits(second, s2))
+
+    def test_unbook_keeps_exam_count_until_last_is_removed(self):
+        s1, s2, s3 = (
+            make_slot(1, period=1),
+            make_slot(2, period=2),
+            make_slot(3, period=3),
+        )
+        first = make_plan(1, teacher_id=1, group_id=1, is_exam=True)
+        second = make_plan(2, teacher_id=2, group_id=1, is_exam=True)
+        third = make_plan(3, teacher_id=3, group_id=1, is_exam=True)
+        ledger = make_ledger([first, second, third], [s1, s2, s3], [])
+
+        ledger.book(first, s1, None)
+        ledger.book(second, s2, None)
+        self.assertFalse(ledger.fits(third, s3))
+
+        ledger.unbook(first, s1, None)
+        self.assertFalse(ledger.fits(third, s3))
+        self.assertIn(
+            "exam_per_day",
+            [violation.code for violation in ledger.violations(third, s3)],
+        )
+
+        ledger.unbook(second, s2, None)
+        self.assertTrue(ledger.fits(third, s3))
+
+    def test_latest_slot_recomputed_after_unbook(self):
+        s1, s3 = make_slot(1, period=1), make_slot(3, period=3)
+        plan = make_plan(1, teacher_id=1, group_id=1)
+        ledger = make_ledger([plan], [s1, s3], [])
+
+        ledger.book(plan, s1, None)
+        ledger.book(plan, s3, None)
+        self.assertEqual(ledger.latest_slot(plan.id), s3)
+
+        ledger.unbook(plan, s3, None)
+        self.assertEqual(ledger.latest_slot(plan.id), s1)
+
+        ledger.unbook(plan, s1, None)
+        self.assertIsNone(ledger.latest_slot(plan.id))
+
+    def test_unbook_not_booked_raises(self):
+        slot = make_slot(1)
+        plan = make_plan(1, teacher_id=1, group_id=1)
+        ledger = make_ledger([plan], [slot], [])
+
+        with self.assertRaisesMessage(ValueError, "lesson is not booked"):
+            ledger.unbook(plan, slot, None)
