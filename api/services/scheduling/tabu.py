@@ -140,9 +140,10 @@ class _Search:
         return choose_room(self.snapshot, self.ledger, plan, slot)
 
     def undo(self, changes: list[tuple[int, object, object]]) -> None:
-        for index, old_slot, old_room in reversed(changes):
+        for index, _, _ in reversed(changes):
             if self.lessons[index].slot is not None:
                 self._take_out(index)
+        for index, old_slot, old_room in changes:
             if old_slot is not None:
                 self._place(index, old_slot, old_room)
 
@@ -220,6 +221,8 @@ class _Search:
             if not self.movable(occupant_index):
                 continue
             occupant = self.lessons[occupant_index]
+            if occupant.plan.id == lesson.plan.id:
+                continue
             old_slot, old_room = occupant.slot, occupant.room
             changes.append((occupant_index, old_slot, old_room))
             self._take_out(occupant_index)
@@ -234,6 +237,7 @@ class _Search:
                 )
             self._place(occupant_index, old_slot, old_room)
             changes.pop()
+        self.undo(changes)
         return None
 
 

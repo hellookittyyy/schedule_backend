@@ -3,6 +3,7 @@
 No database: every test builds plain ``Snapshot`` objects.
 """
 
+import dataclasses
 import itertools
 import random
 from datetime import date, timedelta
@@ -299,3 +300,33 @@ class TabuTests(SimpleTestCase):
         self.assertEqual(result.placed, sorted(start.placed))
         self.assertEqual(result.unassigned, sorted(start.unassigned))
         self.assertEqual(result.iterations, 0)
+
+    def test_same_plan_ejection_does_not_duplicate(self):
+        snap = make_snapshot(
+            [make_plan(1, teacher_id=1, group_id=1, remaining=2)],
+            [make_slot(1)],
+            [make_room(1), make_room(2)],
+        )
+        result = optimise(
+            snap,
+            plan_semester(snap),
+            TabuSettings(seed=1, max_iterations=50, time_budget=60),
+        )
+        self.assertEqual(result.placed, [(1, 1, 1)])
+        self.assertEqual(result.unassigned, [1])
+        assert_valid(snap, result.placed)
+
+    def test_no_duplicate_plan_slot_pairs_with_unplaced(self):
+        case = build_case(7)
+        case = dataclasses.replace(case, slots=case.slots[:10])
+        self.assertIn(LOCKED_SLOT_ID, {slot.id for slot in case.slots})
+        start = plan_semester(case)
+        self.assertGreaterEqual(len(start.unassigned), 2)
+        result = optimise(
+            case,
+            start,
+            TabuSettings(seed=7, max_iterations=300, time_budget=60),
+        )
+        assert_valid(case, result.placed)
+        pairs = [(plan_id, slot_id) for plan_id, slot_id, _ in result.placed]
+        self.assertEqual(len(pairs), len(set(pairs)))
