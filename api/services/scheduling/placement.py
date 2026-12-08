@@ -77,13 +77,13 @@ def _find_slot_and_room(snapshot, ledger, plan, ignore_daily_balance):
     for slot in snapshot.slots:
         if not ledger.fits(plan, slot, ignore_daily_balance=ignore_daily_balance):
             continue
-        room = _choose_room(snapshot, ledger, plan, slot)
+        room = choose_room(snapshot, ledger, plan, slot)
         if room is not None:
             return slot, room
     return None
 
 
-def _choose_room(snapshot, ledger, plan, slot):
+def choose_room(snapshot, ledger, plan, slot):
     candidates = []
     for room in snapshot.rooms:
         if plan.room_type_id is not None and room.type_id != plan.room_type_id:

@@ -8,7 +8,7 @@ from api.services.scheduling.django_adapter import (
     build_occupancy_snapshot,
 )
 from api.services.scheduling.ledger import CONFLICT, OccupancyLedger, Violation
-from api.services.scheduling.placement import _choose_room
+from api.services.scheduling.placement import choose_room
 from api.services.scheduling.snapshot import RoomSpec
 
 
@@ -65,7 +65,7 @@ def check_move(
     ):
         return MoveResult(current_room, violations)
 
-    chosen = _choose_room(snapshot, ledger, plan, spec)
+    chosen = choose_room(snapshot, ledger, plan, spec)
     if chosen is None:
         violations.append(
             Violation(
@@ -98,7 +98,7 @@ def slot_report(lesson) -> dict:
         ):
             room_id = current_spec.id
         else:
-            chosen = _choose_room(snapshot, ledger, plan, spec)
+            chosen = choose_room(snapshot, ledger, plan, spec)
             if chosen is None:
                 violations.append(
                     Violation(
