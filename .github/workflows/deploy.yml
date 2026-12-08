@@ -4,7 +4,11 @@ on:
     branches: [ main ]
 
 jobs:
+  tests:
+    uses: ./.github/workflows/tests.yml
+
   deploy:
+    needs: tests
     runs-on: ubuntu-latest
     steps:
       - name: Deploy via SSH
@@ -14,10 +18,12 @@ jobs:
           username: lody
           key: ${{ secrets.SSH_PRIVATE_KEY }}
           script: |
+            set -e
             cd ~/projects/schedule_api
             git fetch origin main
             git reset --hard origin/main
             source venv/bin/activate
+            python manage.py backup_db --label "$(git rev-parse --short HEAD)"
             pip install -r requirements.txt
             python manage.py migrate
             python manage.py collectstatic --noinput
