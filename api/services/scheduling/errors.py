@@ -37,3 +37,9 @@ class GenerationFailed(APIException):
     status_code = 500
     default_detail = "Не вдалося згенерувати розклад"
     default_code = "generation_failed"
+
+
+class InvalidGenerationOptions(APIException):
+    status_code = 400
+    default_detail = "Некоректні параметри генерації"
+    default_code = "invalid_options"

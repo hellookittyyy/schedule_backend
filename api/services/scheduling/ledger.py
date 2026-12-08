@@ -37,7 +37,7 @@ class OccupancyLedger:
         self._day_group = defaultdict(Counter)
         self._day_stream = defaultdict(Counter)
         self._day_room = defaultdict(Counter)
-        self._exam_groups = defaultdict(set)
+        self._exam_groups = defaultdict(Counter)
         self._latest = {}
         self._plan_slots = defaultdict(list)
         self._plans = {plan.id: plan for plan in snapshot.plans}
@@ -183,7 +183,7 @@ class OccupancyLedger:
                 break
 
         if plan.is_exam:
-            if self._exam_groups[slot.date].intersection(plan.group_ids):
+            if any(self._exam_groups[slot.date][g] > 0 for g in plan.group_ids):
                 if add("exam_per_day", CONSTRAINT, "У групи вже є екзамен цього дня"):
                     return found
 
@@ -265,6 +265,47 @@ class OccupancyLedger:
         latest = self._latest.get(plan.id)
         if latest is None or (slot.date, slot.period) > (latest.date, latest.period):
             self._latest[plan.id] = slot
+
+    def unbook(self, plan, slot, room):
+        plan_slots = self._plan_slots.get(plan.id, [])
+        for index, booked_slot in enumerate(plan_slots):
+            if booked_slot.id == slot.id:
+                break
+        else:
+            raise ValueError("lesson is not booked")
+
+        if self._slot_teachers[slot.id].get(plan.teacher_id) == plan.id:
+            del self._slot_teachers[slot.id][plan.teacher_id]
+        for group_id in plan.group_ids:
+            if self._slot_groups[slot.id].get(group_id) == plan.id:
+                del self._slot_groups[slot.id][group_id]
+        if plan.stream_id is not None:
+            if self._slot_streams[slot.id].get(plan.stream_id) == plan.id:
+                del self._slot_streams[slot.id][plan.stream_id]
+        if room is not None:
+            if self._slot_rooms[slot.id].get(room.id) == plan.id:
+                del self._slot_rooms[slot.id][room.id]
+
+        del plan_slots[index]
+
+        day = slot.date
+        self._day_load[day] -= 1
+        self._day_teacher[day][plan.teacher_id] -= 1
+        for group_id in plan.group_ids:
+            self._day_group[day][group_id] -= 1
+        if plan.stream_id is not None:
+            self._day_stream[day][plan.stream_id] -= 1
+        if room is not None:
+            self._day_room[day][room.id] -= 1
+        if plan.is_exam:
+            self._exam_groups[day].subtract(plan.group_ids)
+
+        if plan_slots:
+            self._latest[plan.id] = max(
+                plan_slots, key=lambda booked: (booked.date, booked.period)
+            )
+        else:
+            self._latest.pop(plan.id, None)
 
     def room_day_count(self, room_id: int, day) -> int:
         return self._day_room[day][room_id]
