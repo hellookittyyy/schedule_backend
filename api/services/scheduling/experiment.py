@@ -18,7 +18,7 @@ VARIANTS = ("base", "tight-rooms", "tight-slots")
 MODES = ("greedy", "tabu")
 
 
-def make_variant(snapshot, variant, room_ratio=0.6, max_period=4):
+def make_variant(snapshot, variant, room_ratio=0.6, max_period=3):
     """Return the snapshot itself or a copy with fewer rooms / slots."""
     if variant == "base":
         return snapshot

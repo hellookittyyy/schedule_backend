@@ -80,7 +80,7 @@ class Command(BaseCommand):
         parser.add_argument(
             "--max-period",
             type=int,
-            default=4,
+            default=3,
             help="Остання пара, що лишається у tight-slots.",
         )
         parser.add_argument(
