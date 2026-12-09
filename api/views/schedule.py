@@ -7,6 +7,7 @@ from api.exceptions import InvalidCalendar
 from api.models import Semester, TimeSlot, SemesterConstraint, Lesson
 from api.serializers import SemesterSerializer, TimeSlotSerializer, SemesterConstraintSerializer, LessonSerializer
 from api.filters import LessonFilter
+from api.permissions import ConstraintAccess
 from api.services.calendar import validate_config
 from api.services.scheduling.django_adapter import feasibility_issues
 from api.services.scheduling.lesson_rules import slot_report
@@ -88,6 +89,7 @@ class TimeSlotViewSet(viewsets.ModelViewSet):
 class SemesterConstraintViewSet(viewsets.ModelViewSet):
     queryset = SemesterConstraint.objects.all()
     serializer_class = SemesterConstraintSerializer
+    permission_classes = [ConstraintAccess]
     filter_backends = [DjangoFilterBackend]
     filterset_fields = ['semester', 'teacher', 'group', 'stream', 'room', 'is_active']
 
