@@ -9,6 +9,7 @@ from .rooms import RoomType
 
 class ClassType(models.Model):
     name = models.CharField(max_length=100, unique=True, verbose_name="Тип заняття")
+    is_exam = models.BooleanField(default=False, verbose_name="Екзамен (не більше одного на день для групи)")
 
     def __str__(self):
         return self.name
