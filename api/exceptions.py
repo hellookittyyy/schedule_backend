@@ -107,3 +107,25 @@ class InvalidCalendar(APIException):
     def __init__(self, errors):
         self.field_errors = [error.as_dict() for error in errors]
         super().__init__()
+
+
+class AccountExists(APIException):
+    status_code = 409
+    default_detail = "Викладач уже має обліковий запис"
+    default_code = "account_exists"
+
+
+class InvalidAccount(APIException):
+    status_code = 400
+    default_detail = "Некоректні дані облікового запису"
+    default_code = "invalid_account"
+
+    def __init__(self, field_errors):
+        self.field_errors = field_errors
+        super().__init__()
+
+
+class StaffAccount(APIException):
+    status_code = 409
+    default_detail = "Це обліковий запис адміністратора, його не можна видалити тут"
+    default_code = "staff_account"
