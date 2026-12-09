@@ -65,6 +65,8 @@ def exception_handler(exc, context):
                 data["code"] = code
         if getattr(exc, "violations", None) is not None and isinstance(data, dict):
             data["violations"] = exc.violations
+        if getattr(exc, "run", None) is not None and isinstance(data, dict):
+            data["run"] = exc.run
         if getattr(exc, "field_errors", None) is not None and isinstance(data, dict):
             data["errors"] = exc.field_errors
         return response

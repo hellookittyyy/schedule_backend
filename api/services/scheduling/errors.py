@@ -43,3 +43,13 @@ class InvalidGenerationOptions(APIException):
     status_code = 400
     default_detail = "Некоректні параметри генерації"
     default_code = "invalid_options"
+
+
+class GenerationRunning(APIException):
+    status_code = 409
+    default_detail = "Для цього семестру вже триває генерація"
+    default_code = "generation_running"
+
+    def __init__(self, run_data):
+        self.run = run_data
+        super().__init__()
