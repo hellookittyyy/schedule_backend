@@ -192,3 +192,46 @@ class TeacherConstraintAccessTests(APITestCase):
         response = self.client.get(URL)
         self.assertEqual(response.status_code, status.HTTP_200_OK, response.content)
         self.assertEqual(len(response.json()), 1)
+
+    def test_teacher_cannot_delete_staff_made_lesson_cap(self):
+        staff_max_daily = make_constraint(
+            self.semester,
+            {'type': 'max_daily_lessons', 'value': 3},
+            teacher=self.teacher,
+        )
+        self.as_teacher()
+        response = self.client.delete(f'{URL}{staff_max_daily.id}/')
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN, response.content)
+        self.assertTrue(SemesterConstraint.objects.filter(pk=staff_max_daily.pk).exists())
+
+    def test_teacher_cannot_rewrite_staff_made_lesson_cap_with_own_payload(self):
+        staff_max_daily = make_constraint(
+            self.semester,
+            {'type': 'max_daily_lessons', 'value': 3},
+            teacher=self.teacher,
+        )
+        self.as_teacher()
+        response = self.client.put(
+            f'{URL}{staff_max_daily.id}/',
+            self.payload(
+                configuration={'type': 'unwanted_time', 'value': {'1': [1]}},
+                is_active=True,
+            ),
+            format='json',
+        )
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN, response.content)
+        staff_max_daily.refresh_from_db()
+        self.assertEqual(staff_max_daily.configuration, {'type': 'max_daily_lessons', 'value': 3})
+
+    def test_teacher_cannot_delete_group_scoped_time_block(self):
+        group = make_group()
+        group_block = make_constraint(
+            self.semester,
+            {'type': 'time_block', 'value': {'1': [2]}},
+            teacher=self.teacher,
+            group=group,
+        )
+        self.as_teacher()
+        response = self.client.delete(f'{URL}{group_block.id}/')
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN, response.content)
+        self.assertTrue(SemesterConstraint.objects.filter(pk=group_block.pk).exists())
