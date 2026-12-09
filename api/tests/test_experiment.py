@@ -80,11 +80,23 @@ class MeasureTests(SimpleTestCase):
         self.assertEqual(row["stopped_by"], "")
         self.assertEqual(row["history"], [])
         self.assertEqual(row["placed"] + row["unassigned"], row["lessons"])
-        expected_pct = (
-            round(row["placed"] * 100 / row["lessons"], 2) if row["lessons"] else 0.0
-        )
-        self.assertEqual(row["placed_pct"], expected_pct)
         self.assertEqual(row["placed"], 1)
+        self.assertEqual(row["lessons"], 1)
+        self.assertEqual(row["placed_pct"], 100.0)
+
+    def test_greedy_counts_unplaced_lessons(self):
+        snapshot = make_snapshot(
+            [make_plan(1, remaining=3)],
+            [make_slot(1)],
+            [make_room(1)],
+        )
+
+        row = measure(snapshot, "greedy", seed=1, budget=0)
+
+        self.assertEqual(
+            (row["placed"], row["unassigned"], row["lessons"], row["placed_pct"]),
+            (1, 2, 3, 33.33),
+        )
 
     def test_tabu_never_worse_than_its_greedy_start(self):
         snapshot = build_case()
