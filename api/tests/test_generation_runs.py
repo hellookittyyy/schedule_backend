@@ -5,15 +5,20 @@ from datetime import timedelta
 from io import StringIO
 from unittest import mock
 
+from django.contrib.auth import get_user_model
 from django.contrib.auth.models import AnonymousUser
 from django.core.management import call_command
 from django.test import TestCase, TransactionTestCase, override_settings
 from django.utils import timezone
+from rest_framework.test import APITestCase
 
 from api.models import GenerationRun, Lesson, Semester, SemesterConstraint
 from api.services.generation_runs import STALE_MESSAGE, active_run, start_run
 from api.services.generator import ScheduleGenerator
 from api.services.scheduling.errors import GenerationRunning
+
+User = get_user_model()
+
 
 RESULT_KEYS = {
     "success",
@@ -176,3 +181,104 @@ class GenerationRunThreadTests(TransactionTestCase):
             run.result["created"] + run.result["unassigned"],
             lesson_count(semester),
         )
+
+
+@override_settings(GENERATION_RUNNER="inline")
+class GenerationRunApiTests(APITestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.semester = seed_semester()
+        cls.staff = User.objects.create_user("gen_staff", password="pw", is_staff=True)
+        cls.plain = User.objects.create_user("gen_plain", password="pw")
+
+    def active_row(self):
+        return GenerationRun.objects.create(
+            semester=self.semester,
+            status=GenerationRun.Status.RUNNING,
+            heartbeat_at=timezone.now(),
+        )
+
+    def test_staff_creates_run_and_reads_it(self):
+        self.client.force_authenticate(self.staff)
+
+        response = self.client.post(
+            "/api/generation_runs/",
+            {"semester_id": self.semester.id, **options()},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 202)
+        detail = self.client.get(f"/api/generation_runs/{response.data['id']}/")
+        self.assertEqual(detail.status_code, 200)
+        self.assertEqual(detail.data["status"], "done")
+
+    def test_anonymous_and_non_staff_are_refused(self):
+        run = self.active_row()
+        urls = [
+            ("post", "/api/generation_runs/"),
+            ("get", "/api/generation_runs/"),
+            ("get", f"/api/generation_runs/{run.id}/"),
+        ]
+        for user, expected in ((None, 401), (self.plain, 403)):
+            self.client.force_authenticate(user)
+            for method, url in urls:
+                response = getattr(self.client, method)(url)
+                self.assertEqual(response.status_code, expected, (user, method, url))
+
+    def test_bad_input_errors(self):
+        self.client.force_authenticate(self.staff)
+
+        missing = self.client.post("/api/generation_runs/", {}, format="json")
+        unknown = self.client.post(
+            "/api/generation_runs/", {"semester_id": 999999}, format="json"
+        )
+        bad_mode = self.client.post(
+            "/api/generation_runs/",
+            {"semester_id": self.semester.id, "mode": "fast"},
+            format="json",
+        )
+
+        self.assertEqual(missing.status_code, 400)
+        self.assertEqual(missing.data["code"], "semester_required")
+        self.assertEqual(unknown.status_code, 404)
+        self.assertEqual(unknown.data["code"], "not_found")
+        self.assertEqual(bad_mode.status_code, 400)
+        self.assertEqual(bad_mode.data["code"], "invalid_options")
+
+    def test_post_while_active_returns_409(self):
+        active = self.active_row()
+        self.client.force_authenticate(self.staff)
+
+        response = self.client.post(
+            "/api/generation_runs/", {"semester_id": self.semester.id}, format="json"
+        )
+
+        self.assertEqual(response.status_code, 409)
+        self.assertEqual(response.data["code"], "generation_running")
+        self.assertEqual(response.data["run"]["id"], active.id)
+
+    def test_list_active_filter(self):
+        self.client.force_authenticate(self.staff)
+        url = f"/api/generation_runs/?semester={self.semester.id}&active=true"
+        self.assertEqual(self.client.get(url).data, [])
+
+        active = self.active_row()
+        data = self.client.get(url).data
+
+        self.assertEqual([item["id"] for item in data], [active.id])
+
+    def test_old_route_guarded_by_active_run(self):
+        self.client.force_authenticate(self.staff)
+        body = {"semester_id": self.semester.id}
+        active = self.active_row()
+
+        blocked = self.client.post("/api/generate-schedule/", body, format="json")
+        active.delete()
+        allowed = self.client.post("/api/generate-schedule/", body, format="json")
+
+        self.assertEqual(blocked.status_code, 409)
+        self.assertEqual(blocked.data["code"], "generation_running")
+        self.assertEqual(allowed.status_code, 200)
+        self.assertIn("success", allowed.data)
+        self.assertIn("mode", allowed.data)
+        self.assertIn("metrics", allowed.data)
