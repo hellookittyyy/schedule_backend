@@ -346,6 +346,7 @@ class TabuTests(SimpleTestCase):
         self.assertEqual(search.placed_lessons(), before)
         self.assertIsNone(search.lessons[unplaced].slot)
 
+
 class TabuProgressTests(SimpleTestCase):
     def test_progress_per_iteration(self):
         case = build_case()

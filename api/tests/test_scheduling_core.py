@@ -1089,6 +1089,7 @@ class LedgerUnbookTests(SimpleTestCase):
         with self.assertRaisesMessage(ValueError, "lesson is not booked"):
             ledger.unbook(plan, slot, None)
 
+
 class PlacementProgressTests(SimpleTestCase):
     def _snapshot(self):
         plans = [
