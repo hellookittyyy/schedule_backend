@@ -8,6 +8,8 @@ from unittest import mock
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import AnonymousUser
 from django.core.management import call_command
+from django.db import OperationalError
+from django.db.models import QuerySet
 from django.test import TestCase, TransactionTestCase, override_settings
 from django.utils import timezone
 from rest_framework.test import APITestCase
@@ -160,6 +162,64 @@ class GenerationRunTests(TestCase):
         self.assertEqual(run.status, GenerationRun.Status.FAILED)
         self.assertIn(f"Обмеження №{constraint.pk}", run.error)
         self.assertIn("невідомий тип", run.error)
+
+    def expire_then(self, call_report):
+        """Fake ScheduleGenerator.run: expire the run, then go on."""
+
+        def fake_run(generator, mode, seed, time_budget, report=None):
+            GenerationRun.objects.filter(
+                semester_id=generator.semester_id
+            ).update(status=GenerationRun.Status.FAILED, error=STALE_MESSAGE)
+            if call_report:
+                report("placement", 10)
+                Lesson.objects.filter(
+                    study_plan__semester=self.semester
+                ).delete()
+            return {"success": True}
+
+        return mock.patch.object(
+            ScheduleGenerator, "run", autospec=True, side_effect=fake_run
+        )
+
+    def test_expired_run_stops_at_next_progress_report(self):
+        before = lesson_count(self.semester)
+        with self.expire_then(call_report=True):
+            run = start_run(self.semester, AnonymousUser(), options())
+
+        self.assertEqual(run.status, GenerationRun.Status.FAILED)
+        self.assertEqual(run.error, STALE_MESSAGE)
+        self.assertIsNone(run.result)
+        self.assertEqual(lesson_count(self.semester), before)
+
+    def test_done_is_not_written_to_expired_run(self):
+        with self.expire_then(call_report=False):
+            run = start_run(self.semester, AnonymousUser(), options())
+
+        self.assertEqual(run.status, GenerationRun.Status.FAILED)
+        self.assertEqual(run.error, STALE_MESSAGE)
+        self.assertIsNone(run.result)
+
+    def test_final_write_is_retried_after_error(self):
+        real_update = QuerySet.update
+        calls = {"done": 0}
+
+        def flaky_update(queryset, **fields):
+            if fields.get("status") == GenerationRun.Status.DONE:
+                calls["done"] += 1
+                if calls["done"] == 1:
+                    raise OperationalError("database is locked")
+            return real_update(queryset, **fields)
+
+        with (
+            mock.patch.object(QuerySet, "update", flaky_update),
+            mock.patch("api.services.generation_runs.time.sleep") as sleep,
+            self.assertLogs("api.services.generation_runs", "ERROR"),
+        ):
+            run = start_run(self.semester, AnonymousUser(), options())
+
+        self.assertEqual(calls["done"], 2)
+        sleep.assert_called_once_with(1)
+        self.assertEqual(run.status, GenerationRun.Status.DONE)
 
 
 @override_settings(GENERATION_RUNNER="thread")

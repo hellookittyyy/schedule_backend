@@ -22,6 +22,12 @@ FAILED_MESSAGE = "Не вдалося згенерувати розклад"
 REPORT_INTERVAL = 0.5
 
 
+class _Cancelled(APIException):
+    # APIException so ScheduleGenerator.run re-raises it as is
+    # instead of wrapping it into GenerationFailed.
+    pass
+
+
 def expire_stale(queryset=None) -> None:
     """Mark active runs with no heartbeat for GENERATION_STALE_AFTER s failed."""
     if queryset is None:
@@ -86,8 +92,29 @@ def start_run(semester, user, options: dict) -> GenerationRun:
     return run
 
 
+def _finish(run_id: int, **fields) -> None:
+    """Write a terminal status if the run is still running; retry once."""
+    running = GenerationRun.objects.filter(
+        pk=run_id, status=GenerationRun.Status.RUNNING
+    )
+    for attempt in (1, 2):
+        try:
+            if not running.update(**fields):
+                logger.info("Run %s no longer running, not written", run_id)
+            return
+        except Exception:
+            logger.exception(
+                "Final status write failed for run %s (attempt %s)",
+                run_id,
+                attempt,
+            )
+            if attempt == 1:
+                time.sleep(1)
+
+
 def _execute(run_id: int, in_thread: bool = False) -> None:
     runs = GenerationRun.objects.filter(pk=run_id)
+    running = runs.filter(status=GenerationRun.Status.RUNNING)
     try:
         now = timezone.now()
         taken = runs.filter(status=GenerationRun.Status.QUEUED).update(
@@ -112,11 +139,14 @@ def _execute(run_id: int, in_thread: bool = False) -> None:
                 ):
                     return
                 last["stage"], last["at"] = stage, moment
-                runs.update(
+                updated = running.update(
                     stage=stage, progress=percent, heartbeat_at=timezone.now()
                 )
             except Exception:
                 logger.exception("Progress write failed for run %s", run_id)
+                return
+            if not updated:
+                raise _Cancelled()
 
         try:
             result = ScheduleGenerator(run.semester_id).run(
@@ -125,8 +155,12 @@ def _execute(run_id: int, in_thread: bool = False) -> None:
                 params.get("time_budget", 10.0),
                 report=report,
             )
+        except _Cancelled:
+            logger.info("Run %s is no longer running, stopped", run_id)
+            return
         except APIException as exc:
-            runs.update(
+            _finish(
+                run_id,
                 status=GenerationRun.Status.FAILED,
                 error=str(exc.detail),
                 finished_at=timezone.now(),
@@ -134,7 +168,8 @@ def _execute(run_id: int, in_thread: bool = False) -> None:
             return
         except Exception:
             logger.exception("Generation run %s failed", run_id)
-            runs.update(
+            _finish(
+                run_id,
                 status=GenerationRun.Status.FAILED,
                 error=FAILED_MESSAGE,
                 finished_at=timezone.now(),
@@ -142,7 +177,8 @@ def _execute(run_id: int, in_thread: bool = False) -> None:
             return
 
         now = timezone.now()
-        runs.update(
+        _finish(
+            run_id,
             status=GenerationRun.Status.DONE,
             progress=100,
             stage="saving",
