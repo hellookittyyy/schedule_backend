@@ -123,3 +123,9 @@ class InvalidAccount(APIException):
     def __init__(self, field_errors):
         self.field_errors = field_errors
         super().__init__()
+
+
+class StaffAccount(APIException):
+    status_code = 409
+    default_detail = "Це обліковий запис адміністратора, його не можна видалити тут"
+    default_code = "staff_account"

@@ -11,7 +11,7 @@ from rest_framework.exceptions import NotFound
 from rest_framework.permissions import IsAdminUser
 from rest_framework.response import Response
 
-from api.exceptions import AccountExists, InvalidAccount
+from api.exceptions import AccountExists, InvalidAccount, StaffAccount
 from api.models import Teacher, Subject
 from api.serializers import TeacherSerializer
 
@@ -98,5 +98,7 @@ class TeacherViewSet(viewsets.ModelViewSet):
         user = teacher.user
         if user is None:
             raise NotFound("Обліковий запис не знайдено")
+        if user.is_staff:
+            raise StaffAccount()
         user.delete()
         return Response(status=status.HTTP_204_NO_CONTENT)

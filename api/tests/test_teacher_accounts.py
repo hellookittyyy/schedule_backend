@@ -147,6 +147,20 @@ class TeacherAccountTests(APITestCase):
         self.assertEqual(response.status_code, status.HTTP_404_NOT_FOUND, response.content)
         self.assertEqual(response.json()["code"], "not_found")
 
+    def test_delete_refuses_a_staff_account(self):
+        staff_user = User.objects.create_user("head", password="pw", is_staff=True)
+        self.teacher.user = staff_user
+        self.teacher.save(update_fields=["user"])
+        self.as_staff()
+
+        response = self.client.delete(self.url)
+
+        self.assertEqual(response.status_code, status.HTTP_409_CONFLICT, response.content)
+        self.assertEqual(response.json()["code"], "staff_account")
+        self.assertTrue(User.objects.filter(pk=staff_user.pk).exists())
+        self.teacher.refresh_from_db()
+        self.assertEqual(self.teacher.user_id, staff_user.pk)
+
     def test_account_username_visible_only_to_staff(self):
         teacher_user = User.objects.create_user("ivanenko", password="pw")
         linked = Teacher.objects.create(name="Коваленко Олена", user=teacher_user)
