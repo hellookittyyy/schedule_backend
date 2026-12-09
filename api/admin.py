@@ -1,3 +1,10 @@
 from django.contrib import admin
 
-# Register your models here.
+from api.models import ClassType
+
+
+@admin.register(ClassType)
+class ClassTypeAdmin(admin.ModelAdmin):
+    list_display = ("name", "is_exam")
+    list_editable = ("is_exam",)
+    search_fields = ("name",)
