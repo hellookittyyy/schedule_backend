@@ -144,6 +144,8 @@ def _execute(run_id: int, in_thread: bool = False) -> None:
                 )
             except Exception:
                 logger.exception("Progress write failed for run %s", run_id)
+                if stage == "saving" and percent < 100:
+                    raise  # last cancellation check before lessons are written
                 return
             if not updated:
                 raise _Cancelled()

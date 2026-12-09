@@ -199,6 +199,68 @@ class GenerationRunTests(TestCase):
         self.assertEqual(run.error, STALE_MESSAGE)
         self.assertIsNone(run.result)
 
+    def lesson_rows(self):
+        return sorted(
+            Lesson.objects.filter(study_plan__semester=self.semester)
+            .values_list("study_plan_id", "time_slot_id", "room_id")
+        )
+
+    def test_run_expired_at_saving_stage_keeps_lessons(self):
+        real_run = ScheduleGenerator.run
+        for mode, budget in (("greedy", 10.0), ("optimise", 1)):
+            with self.subTest(mode=mode):
+                GenerationRun.objects.all().delete()
+                before = self.lesson_rows()
+
+                def wrapped_run(generator, m, seed, tb, report=None):
+                    fired = []
+
+                    def wrapped_report(stage, percent):
+                        if stage == "saving" and not fired:
+                            fired.append(1)
+                            GenerationRun.objects.filter(
+                                semester_id=generator.semester_id
+                            ).update(
+                                status=GenerationRun.Status.FAILED,
+                                error=STALE_MESSAGE,
+                            )
+                        report(stage, percent)
+
+                    return real_run(generator, m, seed, tb, wrapped_report)
+
+                with mock.patch.object(
+                    ScheduleGenerator,
+                    "run",
+                    autospec=True,
+                    side_effect=wrapped_run,
+                ):
+                    run = start_run(
+                        self.semester, AnonymousUser(), options(mode, 1, budget)
+                    )
+
+                self.assertEqual(run.status, GenerationRun.Status.FAILED)
+                self.assertEqual(run.error, STALE_MESSAGE)
+                self.assertEqual(self.lesson_rows(), before)
+
+    def test_saving_progress_write_error_fails_run_and_keeps_lessons(self):
+        real_update = QuerySet.update
+        before = self.lesson_rows()
+
+        def flaky_update(queryset, **fields):
+            if fields.get("stage") == "saving" and fields.get("progress") == 90:
+                raise OperationalError("database is locked")
+            return real_update(queryset, **fields)
+
+        with (
+            mock.patch.object(QuerySet, "update", flaky_update),
+            self.assertLogs("api.services.generation_runs", "ERROR"),
+        ):
+            run = start_run(self.semester, AnonymousUser(), options())
+
+        self.assertEqual(run.status, GenerationRun.Status.FAILED)
+        self.assertEqual(run.error, "Не вдалося згенерувати розклад")
+        self.assertEqual(self.lesson_rows(), before)
+
     def test_final_write_is_retried_after_error(self):
         real_update = QuerySet.update
         calls = {"done": 0}
