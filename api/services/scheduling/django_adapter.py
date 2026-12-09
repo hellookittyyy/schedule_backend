@@ -213,7 +213,6 @@ def _plan_spec(plan, locked_count) -> PlanSpec:
         group_ids = (plan.group_id,) if plan.group_id is not None else ()
         audience = plan.group.amount if plan.group is not None else 0
 
-    class_type_name = plan.class_type.name.lower()
     return PlanSpec(
         id=plan.id,
         teacher_id=plan.teacher_id,
@@ -223,7 +222,7 @@ def _plan_spec(plan, locked_count) -> PlanSpec:
         audience=audience,
         room_type_id=plan.required_room_type_id,
         remaining=max(0, plan.amount - locked_count),
-        is_exam="екзамен" in class_type_name or "exam" in class_type_name,
+        is_exam=plan.class_type.is_exam,
         label=str(plan),
     )
 

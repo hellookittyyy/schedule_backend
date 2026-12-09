@@ -6,21 +6,27 @@ from rest_framework.response import Response
 from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
 
+from api.roles import role_of, teacher_of
+
 INVALID_CREDENTIALS = {
     "detail": "Невірний логін або пароль",
     "code": "invalid_credentials",
 }
 NOT_STAFF = {
-    "detail": "Обліковий запис не має прав адміністратора",
+    "detail": "Обліковий запис не має доступу до системи",
     "code": "not_staff",
 }
 
 
 def _user_data(user):
+    teacher = teacher_of(user)
     return {
         "id": user.id,
         "username": user.username,
         "is_staff": user.is_staff,
+        "role": role_of(user),
+        "teacher_id": teacher.id if teacher else None,
+        "teacher_name": teacher.name if teacher else None,
     }
 
 
@@ -40,7 +46,7 @@ class LoginView(APIView):
         user = authenticate(request, username=username, password=password)
         if user is None:
             return Response(INVALID_CREDENTIALS, status=status.HTTP_400_BAD_REQUEST)
-        if not user.is_staff:
+        if role_of(user) is None:
             return Response(NOT_STAFF, status=status.HTTP_403_FORBIDDEN)
 
         token, _ = Token.objects.get_or_create(user=user)
