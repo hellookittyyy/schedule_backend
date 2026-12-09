@@ -13,7 +13,7 @@ class PlacementResult:
     logs: list[str]
 
 
-def plan_semester(snapshot) -> PlacementResult:
+def plan_semester(snapshot, progress=None) -> PlacementResult:
     schedulable = [plan for plan in snapshot.plans if plan.remaining > 0]
     result = PlacementResult(placed=[], unassigned=[], logs=[])
     if not schedulable:
@@ -42,6 +42,8 @@ def plan_semester(snapshot) -> PlacementResult:
         ),
     )
 
+    total = sum(plan.remaining for plan in ordered)
+    done = 0
     max_iterations = max(plan.remaining for plan in ordered)
     for index in range(max_iterations):
         for plan in ordered:
@@ -58,11 +60,14 @@ def plan_semester(snapshot) -> PlacementResult:
                     f"Warning: No slot found for {plan.label} "
                     f"(lesson {index + 1}). Added to Unassigned."
                 )
-                continue
+            else:
+                slot, room = found
+                ledger.book(plan, slot, room)
+                result.placed.append((plan.id, slot.id, room.id))
 
-            slot, room = found
-            ledger.book(plan, slot, room)
-            result.placed.append((plan.id, slot.id, room.id))
+            done += 1
+            if progress is not None:
+                progress(done, total)
 
     status = (
         "completed successfully"

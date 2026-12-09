@@ -345,3 +345,24 @@ class TabuTests(SimpleTestCase):
         self.assertIsNone(search.try_move(("place", unplaced, snap.slots[0])))
         self.assertEqual(search.placed_lessons(), before)
         self.assertIsNone(search.lessons[unplaced].slot)
+
+class TabuProgressTests(SimpleTestCase):
+    def test_progress_per_iteration(self):
+        case = build_case()
+        start = plan_semester(case)
+        settings = TabuSettings(seed=1, max_iterations=50, time_budget=60)
+        calls = []
+        result = optimise(
+            case,
+            start,
+            settings,
+            progress=lambda fraction, best: calls.append((fraction, best)),
+        )
+        plain = optimise(case, start, settings)
+        self.assertEqual(len(calls), result.iterations)
+        fractions = [fraction for fraction, _ in calls]
+        self.assertEqual(fractions, sorted(fractions))
+        self.assertTrue(all(0 < fraction <= 1 for fraction in fractions))
+        self.assertEqual([best for _, best in calls], result.history)
+        self.assertEqual(result.placed, plain.placed)
+        self.assertEqual(result.history, plain.history)

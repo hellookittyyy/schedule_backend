@@ -1088,3 +1088,25 @@ class LedgerUnbookTests(SimpleTestCase):
 
         with self.assertRaisesMessage(ValueError, "lesson is not booked"):
             ledger.unbook(plan, slot, None)
+
+class PlacementProgressTests(SimpleTestCase):
+    def _snapshot(self):
+        plans = [
+            make_plan(1, teacher_id=1, group_id=1, remaining=2),
+            make_plan(2, teacher_id=2, group_id=2, remaining=1),
+            make_plan(3, teacher_id=3, group_id=3, remaining=3),
+        ]
+        slots = [make_slot(i, MONDAY, i) for i in range(1, 5)]
+        return make_snapshot(plans, slots, [make_room(1), make_room(2)])
+
+    def test_progress_reports_every_lesson(self):
+        calls = []
+        plan_semester(self._snapshot(), lambda done, total: calls.append((done, total)))
+        self.assertEqual([done for done, _ in calls], [1, 2, 3, 4, 5, 6])
+        self.assertEqual({total for _, total in calls}, {6})
+
+    def test_callback_does_not_change_result(self):
+        plain = plan_semester(self._snapshot())
+        with_callback = plan_semester(self._snapshot(), lambda done, total: None)
+        self.assertEqual(plain.placed, with_callback.placed)
+        self.assertEqual(plain.unassigned, with_callback.unassigned)

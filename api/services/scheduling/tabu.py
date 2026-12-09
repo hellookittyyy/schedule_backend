@@ -242,7 +242,11 @@ class _Search:
 
 
 def optimise(
-    snapshot, start, settings=TabuSettings(), clock=time.monotonic
+    snapshot,
+    start,
+    settings=TabuSettings(),
+    clock=time.monotonic,
+    progress=None,
 ) -> OptimiseResult:
     search = _Search(snapshot, start, settings)
     lessons = search.lessons
@@ -342,6 +346,13 @@ def optimise(
         else:
             stale += 1
         history.append(best_key[1])
+        if progress is not None:
+            elapsed = clock() - started
+            fraction = max(
+                elapsed / settings.time_budget,
+                (iteration + 1) / settings.max_iterations,
+            )
+            progress(min(1.0, fraction), best_key[1])
         if stale >= settings.max_stale:
             stopped_by = "stale"
             break
