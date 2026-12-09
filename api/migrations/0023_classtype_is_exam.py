@@ -16,7 +16,7 @@ def mark_exams(apps, schema_editor):
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('api', '0021_alter_timeslot_unique_together'),
+        ('api', '0022_teacher_user'),
     ]
 
     operations = [

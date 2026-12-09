@@ -3,12 +3,12 @@ from django.db.migrations.executor import MigrationExecutor
 from django.test import TransactionTestCase
 
 
-MIGRATE_FROM = [('api', '0021_alter_timeslot_unique_together')]
-MIGRATE_TO = [('api', '0022_classtype_is_exam')]
+MIGRATE_FROM = [('api', '0022_teacher_user')]
+MIGRATE_TO = [('api', '0023_classtype_is_exam')]
 
 
-class Migration0022Tests(TransactionTestCase):
-    """Перевіряє RunPython-крок міграції 0022 на стані 0021."""
+class Migration0023Tests(TransactionTestCase):
+    """Перевіряє RunPython-крок міграції 0023 на стані 0022."""
 
     migrate_from = MIGRATE_FROM
     migrate_to = MIGRATE_TO
