@@ -8,7 +8,7 @@ from django.db import migrations, models
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('api', '0021_alter_timeslot_unique_together'),
+        ('api', '0023_classtype_is_exam'),
         migrations.swappable_dependency(settings.AUTH_USER_MODEL),
     ]
 
