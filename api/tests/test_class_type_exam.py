@@ -8,11 +8,13 @@ from api.services.scheduling.django_adapter import build_snapshot
 from api.tests.base import StaffAPITestCase
 from api.tests.factories import (
     make_class_type,
+    make_lesson,
     make_semester,
     make_study_plan,
 )
 
 CLASS_TYPES_URL = '/api/class_types/'
+LESSONS_URL = '/api/lessons/'
 
 
 class ClassTypeExamSnapshotTests(TestCase):
@@ -70,3 +72,31 @@ class ClassTypeExamStaffAPITests(StaffAPITestCase):
 
         self.assertEqual(response.status_code, 200)
         self.assertIs(ClassType.objects.get(pk=class_type.pk).is_exam, True)
+
+
+class ClassTypeExamLessonDetailsTests(APITestCase):
+    def test_lesson_details_expose_class_type_exam_flag(self):
+        semester = make_semester()
+        semester.synchronize_slots()
+        slots = list(semester.timeslots.order_by('date', 'period_number'))
+
+        exam_type = make_class_type(name='Підсумковий контроль')
+        exam_type.is_exam = True
+        exam_type.save()
+        exam_plan = make_study_plan(semester, class_type=exam_type)
+        make_lesson(exam_plan, time_slot=slots[0])
+
+        regular_type = make_class_type(name='Практична')
+        regular_plan = make_study_plan(semester, class_type=regular_type)
+        make_lesson(regular_plan, time_slot=slots[1])
+
+        response = self.client.get(LESSONS_URL, {'semester': semester.id})
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(len(response.data), 2)
+        flags = {
+            item['study_plan']: item['study_plan_details']['is_exam']
+            for item in response.data
+        }
+        self.assertIs(flags[exam_plan.id], True)
+        self.assertIs(flags[regular_plan.id], False)
