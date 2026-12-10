@@ -1,12 +1,14 @@
 from django.db import transaction
 from rest_framework import status, viewsets, filters
 from rest_framework.decorators import action
+from rest_framework.exceptions import NotFound
 from rest_framework.response import Response
 from django_filters.rest_framework import DjangoFilterBackend
 from api.exceptions import InvalidCalendar
-from api.models import Semester, TimeSlot, SemesterConstraint, Lesson
+from api.models import Semester, TimeSlot, SemesterConstraint, Lesson, PublishedLesson
 from api.serializers import SemesterSerializer, TimeSlotSerializer, SemesterConstraintSerializer, LessonSerializer
-from api.filters import LessonFilter
+from api.serializers.schedule import PublishedLessonSerializer
+from api.filters import LessonFilter, PublishedLessonFilter
 from api.permissions import ConstraintAccess
 from api.services.calendar import validate_config
 from api.services.scheduling.django_adapter import feasibility_issues
@@ -109,6 +111,31 @@ class LessonViewSet(viewsets.ModelViewSet):
     ordering_fields = ['time_slot__date', 'time_slot__start_time']
     filterset_class = LessonFilter
 
+    def _public(self):
+        user = self.request.user
+        return not (user and user.is_authenticated and user.is_staff)
+
+    def initial(self, request, *args, **kwargs):
+        super().initial(request, *args, **kwargs)
+        if self._public():
+            self.filterset_class = PublishedLessonFilter
+
+    def get_queryset(self):
+        if self._public():
+            return PublishedLesson.objects.select_related(
+                'time_slot',
+                'room',
+                'study_plan__subject',
+                'study_plan__teacher',
+                'study_plan__group',
+                'study_plan__stream',
+                'study_plan__class_type',
+            )
+        return super().get_queryset()
+
+    def get_serializer_class(self):
+        return PublishedLessonSerializer if self._public() else LessonSerializer
+
     @transaction.atomic
     def create(self, request, *args, **kwargs):
         return super().create(request, *args, **kwargs)
@@ -119,4 +146,6 @@ class LessonViewSet(viewsets.ModelViewSet):
 
     @action(detail=True, methods=['get'])
     def slots(self, request, pk=None):
+        if self._public():
+            raise NotFound()
         return Response(slot_report(self.get_object()))

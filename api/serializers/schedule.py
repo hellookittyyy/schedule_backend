@@ -6,7 +6,7 @@ from api.exceptions import (
     ConstraintViolation,
     InvalidCalendar,
 )
-from api.models import Semester, TimeSlot, SemesterConstraint, Lesson, StudyPlan, Room
+from api.models import Semester, TimeSlot, SemesterConstraint, Lesson, StudyPlan, Room, PublishedLesson
 from api.services.calendar import slot_inputs, validate_config
 from api.services.scheduling.django_adapter import parse_constraint
 from api.services.scheduling.ledger import CONFLICT, CONSTRAINT, Violation
@@ -288,3 +288,9 @@ class LessonSerializer(serializers.ModelSerializer):
             raise ConstraintViolation(constraints)
         attrs['room'] = result.room
         return attrs
+
+
+class PublishedLessonSerializer(LessonSerializer):
+    class Meta(LessonSerializer.Meta):
+        model = PublishedLesson
+        read_only_fields = list(LessonSerializer.Meta.fields)
