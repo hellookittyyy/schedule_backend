@@ -96,6 +96,12 @@ class VersionListTests(VersionAPISetup):
                 self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
                 self.assertEqual(response.json()["code"], "semester_required")
 
+    def test_list_rejects_non_numeric_semester(self):
+        response = self.client.get(LIST_URL, {"semester": "\u00b2"})
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertEqual(response.json()["code"], "semester_required")
+
 
 class VersionCreateTests(VersionAPISetup):
     def test_create_manual_version(self):
@@ -251,3 +257,12 @@ class VersionCompareTests(VersionAPISetup):
         )
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertIsNone(response.json()["penalty"]["a"])
+
+    def test_compare_rejects_non_numeric_with(self):
+        response = self.client.get(
+            self.detail_url("schedule_version-compare", self.version),
+            {"with": "\u00b2"},
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertEqual(response.json()["code"], "invalid_compare")

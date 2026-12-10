@@ -28,10 +28,11 @@ class ScheduleVersionViewSet(
     queryset = ScheduleVersion.objects.all()
 
     def list(self, request, *args, **kwargs):
-        semester = request.query_params.get("semester", "")
-        if not semester.isdigit():
+        try:
+            semester_id = int(request.query_params.get("semester", ""))
+        except (TypeError, ValueError):
             raise SemesterRequired()
-        queryset = self.get_queryset().filter(semester_id=int(semester)).order_by(
+        queryset = self.get_queryset().filter(semester_id=semester_id).order_by(
             "-number"
         )
         return Response(self.get_serializer(queryset, many=True).data)
@@ -63,12 +64,13 @@ class ScheduleVersionViewSet(
     @action(detail=True, methods=["get"])
     def compare(self, request, pk=None):
         a = self.get_object()
-        raw = request.query_params.get("with", "")
-        b = None
-        if raw.isdigit():
-            b = ScheduleVersion.objects.filter(
-                pk=int(raw), semester_id=a.semester_id
-            ).first()
+        try:
+            other_id = int(request.query_params.get("with", ""))
+        except (TypeError, ValueError):
+            raise InvalidCompare()
+        b = ScheduleVersion.objects.filter(
+            pk=other_id, semester_id=a.semester_id
+        ).first()
         if b is None:
             raise InvalidCompare()
         return Response(compare(a, b))
