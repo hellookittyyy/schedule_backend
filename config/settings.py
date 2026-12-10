@@ -71,8 +71,12 @@ DATABASES = {
     'default': {
         'ENGINE': 'django.db.backends.sqlite3',
         'NAME': BASE_DIR / 'db.sqlite3',
+        'OPTIONS': {'timeout': 20},
     }
 }
+
+GENERATION_RUNNER = os.getenv('GENERATION_RUNNER', 'thread')
+GENERATION_STALE_AFTER = 60
 
 
 # Password validation

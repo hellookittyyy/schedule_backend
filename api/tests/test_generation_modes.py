@@ -161,3 +161,50 @@ class GeneratorModeTests(TestCase):
         self.assertEqual(options["seed"], 0)
         self.assertEqual(options["time_budget"], 60.0)
         self.assertIsInstance(options["time_budget"], float)
+
+
+class GeneratorProgressTests(TestCase):
+    def setUp(self):
+        self.semester = seed_semester()
+
+    def record(self, **options):
+        events = []
+        generator = ScheduleGenerator(self.semester.id)
+        generator.run(
+            report=lambda stage, percent: events.append((stage, percent)),
+            **options,
+        )
+        return events
+
+    def assert_monotonic(self, events):
+        percents = [percent for _, percent in events]
+        self.assertEqual(percents, sorted(percents))
+        self.assertEqual(percents[-1], 100)
+
+    def collapse(self, events):
+        stages = []
+        for stage, _ in events:
+            if not stages or stages[-1] != stage:
+                stages.append(stage)
+        return stages
+
+    def test_generate_and_run_give_equal_results(self):
+        generator = ScheduleGenerator(self.semester.id)
+        first = generator.generate(seed=3)
+        second = generator.run(seed=3)
+        self.assertEqual(first, second)
+
+    def test_greedy_reports_stages_in_order(self):
+        events = self.record(seed=3)
+        self.assertEqual(
+            self.collapse(events), ["snapshot", "placement", "saving"]
+        )
+        self.assert_monotonic(events)
+
+    def test_optimise_reports_stages_in_order(self):
+        events = self.record(mode="optimise", seed=3, time_budget=1)
+        self.assertEqual(
+            self.collapse(events),
+            ["snapshot", "placement", "optimisation", "saving"],
+        )
+        self.assert_monotonic(events)
