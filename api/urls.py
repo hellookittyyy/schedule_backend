@@ -8,6 +8,7 @@ from .views import (
 from api.views.generation import GenerateScheduleView, GenerationRunViewSet
 from api.views.dashboard import DashboardStatsView
 from api.views.auth import LoginView, LogoutView, MeView
+from api.views.versions import ScheduleVersionViewSet
 
 router = DefaultRouter()
 router.register(r'groups', GroupViewSet, basename='group')
@@ -25,6 +26,7 @@ router.register(r'study_plans', StudyPlanViewSet, basename='studyplan')
 router.register(r'semester_constraints', SemesterConstraintViewSet, basename='semesterconstraint')
 router.register(r'lessons', LessonViewSet, basename='lesson')
 router.register(r'generation_runs', GenerationRunViewSet, basename='generation_run')
+router.register(r'schedule_versions', ScheduleVersionViewSet, basename='schedule_version')
 
 
 urlpatterns = [
