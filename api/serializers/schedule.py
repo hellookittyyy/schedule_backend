@@ -32,11 +32,12 @@ class StudyPlanDepthSerializer(serializers.ModelSerializer):
     group = serializers.CharField(source='group.name', allow_null=True)
     stream = serializers.CharField(source='stream.name', allow_null=True)
     class_type = serializers.CharField(source='class_type.name')
+    is_exam = serializers.BooleanField(source='class_type.is_exam', read_only=True)
     
     class Meta:
         model = StudyPlan
         fields = [
-            'id', 'subject', 'teacher', 'group', 'stream', 'class_type', 'duration',
+            'id', 'subject', 'teacher', 'group', 'stream', 'class_type', 'is_exam', 'duration',
             'group_id', 'stream_id', 'teacher_id', 'subject_id', 'class_type_id',
         ]
 

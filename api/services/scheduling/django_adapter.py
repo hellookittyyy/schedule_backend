@@ -23,6 +23,7 @@ from api.services.scheduling.snapshot import (
     RoomSpec,
     SlotSpec,
     Snapshot,
+    TeacherUnwanted,
     TimeBlock,
 )
 
@@ -31,6 +32,7 @@ CONSTRAINT_TYPES = {
     "time_block",
     "max_daily_lessons",
     "sequential_lessons",
+    "unwanted_time",
 }
 
 
@@ -171,6 +173,7 @@ def _build(semester, *, occupied_lessons, require_slots) -> Snapshot:
         locked=tuple(locked),
         locked_slots=tuple(locked_slots.values()),
         warnings=tuple(parsed["warnings"]),
+        teacher_unwanted=parsed["teacher_unwanted"],
     )
 
 
@@ -213,7 +216,6 @@ def _plan_spec(plan, locked_count) -> PlanSpec:
         group_ids = (plan.group_id,) if plan.group_id is not None else ()
         audience = plan.group.amount if plan.group is not None else 0
 
-    class_type_name = plan.class_type.name.lower()
     return PlanSpec(
         id=plan.id,
         teacher_id=plan.teacher_id,
@@ -223,7 +225,7 @@ def _plan_spec(plan, locked_count) -> PlanSpec:
         audience=audience,
         room_type_id=plan.required_room_type_id,
         remaining=max(0, plan.amount - locked_count),
-        is_exam="екзамен" in class_type_name or "exam" in class_type_name,
+        is_exam=plan.class_type.is_exam,
         label=str(plan),
     )
 
@@ -266,6 +268,29 @@ def parse_constraint(constraint, plan_ids):
                 _time_block_entries(constraint, ctype, value)
             )
         return ("time_blocks", TimeBlock(scope, entity_id, blocks))
+
+    if ctype == "unwanted_time":
+        scope, entity_id = _single_scope(constraint, ctype)
+        if scope != "teacher":
+            _invalid(
+                constraint, ctype, "небажаний час задається лише для викладача"
+            )
+        value = config.get("value", {})
+        if not isinstance(value, dict):
+            _invalid(
+                constraint,
+                ctype,
+                'поле "value" має бути словником днів тижня',
+            )
+        entries = _time_block_entries(constraint, ctype, value)
+        return (
+            "unwanted",
+            tuple(
+                TeacherUnwanted(entity_id, weekday, period)
+                for weekday, periods in entries
+                for period in periods
+            ),
+        )
 
     if ctype == "max_daily_lessons":
         scope, entity_id = _single_scope(constraint, ctype)
@@ -314,11 +339,15 @@ def _parse_constraints(constraints, plan_ids):
         "max_daily": [],
         "chains": [],
         "warnings": [],
+        "unwanted": [],
     }
 
     for constraint in constraints:
         bucket, item = parse_constraint(constraint, plan_ids)
-        parsed[bucket].append(item)
+        if bucket == "unwanted":
+            parsed[bucket].extend(item)
+        else:
+            parsed[bucket].append(item)
 
     return {
         "day_offs": tuple(parsed["day_offs"]),
@@ -326,6 +355,12 @@ def _parse_constraints(constraints, plan_ids):
         "max_daily": tuple(parsed["max_daily"]),
         "chains": tuple(parsed["chains"]),
         "warnings": tuple(parsed["warnings"]),
+        "teacher_unwanted": tuple(
+            sorted(
+                set(parsed["unwanted"]),
+                key=lambda item: (item.teacher_id, item.weekday, item.period),
+            )
+        ),
     }
 
 

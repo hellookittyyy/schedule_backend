@@ -62,7 +62,7 @@ class ScheduleGenerator:
     def __init__(self, semester_id):
         self.semester_id = semester_id
 
-    def _get_semester(self):
+    def get_semester(self):
         semester_id = self.semester_id
         if isinstance(semester_id, bool):
             raise SemesterRequired()
@@ -79,10 +79,19 @@ class ScheduleGenerator:
         return semester
 
     def generate(self, mode="greedy", seed=1, time_budget=10.0):
+        return self.run(mode, seed, time_budget)
+
+    def run(self, mode="greedy", seed=1, time_budget=10.0, report=None):
+        """Generate a schedule; report(stage, percent) tracks progress."""
+
+        def say(stage, percent):
+            if report is not None:
+                report(stage, percent)
+
         options = parse_options(
             {"mode": mode, "seed": seed, "time_budget": time_budget}
         )
-        semester = self._get_semester()
+        semester = self.get_semester()
         try:
             config = (
                 semester.configuration
@@ -91,8 +100,20 @@ class ScheduleGenerator:
             )
             weights = PenaltyWeights.from_config(config.get("penalty_weights"))
 
+            say("snapshot", 0)
             snapshot = build_snapshot(semester)
-            result = plan_semester(snapshot)
+            optimising = options["mode"] == "optimise"
+            lo, hi = (5, 30) if optimising else (5, 90)
+
+            def on_placed(done, total):
+                say("placement", lo + (hi - lo) * done // max(total, 1))
+
+            def on_iteration(fraction, best):
+                say("optimisation", 30 + int(60 * fraction))
+
+            result = plan_semester(
+                snapshot, progress=on_placed if report else None
+            )
             written = result
             optimised = None
             if options["mode"] == "optimise":
@@ -104,12 +125,15 @@ class ScheduleGenerator:
                         time_budget=options["time_budget"],
                         weights=weights,
                     ),
+                    progress=on_iteration if report else None,
                 )
                 written = optimised
             # Only the write belongs in the transaction: a multi-second tabu
             # search inside it would hold a SQLite read lock and block writers.
+            say("saving", 90)
             with transaction.atomic():
                 write_result(semester, written)
+            say("saving", 100)
         except APIException:
             raise
         except Exception:
