@@ -1,7 +1,7 @@
 import django_filters
 from django.db.models import Q
 from django.utils import timezone
-from .models import Lesson
+from .models import Lesson, PublishedLesson
 
 class LessonFilter(django_filters.FilterSet):
     date_from = django_filters.DateFilter(field_name='time_slot__date', lookup_expr='gte')
@@ -50,3 +50,8 @@ class LessonFilter(django_filters.FilterSet):
         return queryset.filter(
             Q(study_plan__group_id=value) | Q(study_plan__stream__groups=value)
         ).distinct()
+
+
+class PublishedLessonFilter(LessonFilter):
+    class Meta(LessonFilter.Meta):
+        model = PublishedLesson

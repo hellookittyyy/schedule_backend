@@ -14,7 +14,13 @@ from django.test import TestCase, TransactionTestCase, override_settings
 from django.utils import timezone
 from rest_framework.test import APITestCase
 
-from api.models import GenerationRun, Lesson, Semester, SemesterConstraint
+from api.models import (
+    GenerationRun,
+    Lesson,
+    ScheduleVersion,
+    Semester,
+    SemesterConstraint,
+)
 from api.services.generation_runs import STALE_MESSAGE, active_run, start_run
 from api.services.generator import ScheduleGenerator
 from api.services.scheduling.errors import GenerationRunning
@@ -282,6 +288,50 @@ class GenerationRunTests(TestCase):
         self.assertEqual(calls["done"], 2)
         sleep.assert_called_once_with(1)
         self.assertEqual(run.status, GenerationRun.Status.DONE)
+
+    def test_run_creates_one_version_with_its_metrics(self):
+        run = start_run(self.semester, AnonymousUser(), options())
+
+        self.assertEqual(run.status, GenerationRun.Status.DONE)
+        versions = ScheduleVersion.objects.filter(semester=self.semester)
+        self.assertEqual(versions.count(), 1)
+        version = versions.get()
+        self.assertEqual(version.run_id, run.id)
+        self.assertEqual(version.source, "generation")
+        self.assertEqual(version.mode, "greedy")
+        self.assertEqual(version.seed, 1)
+        self.assertEqual(version.metrics, run.result["metrics"])
+        self.assertTrue(version.lessons)
+        self.assertEqual(
+            len(version.lessons),
+            Lesson.objects.filter(study_plan__semester=self.semester).count(),
+        )
+        self.assertEqual(
+            run.result["version"], {"id": version.id, "number": version.number}
+        )
+        self.assertEqual(version.number, 1)
+        self.assertFalse(version.is_published)
+
+    def test_version_failure_keeps_run_done(self):
+        with (
+            mock.patch(
+                "api.services.generation_runs.create_version",
+                side_effect=RuntimeError("boom"),
+            ),
+            self.assertLogs("api.services.generation_runs", "ERROR"),
+        ):
+            run = start_run(self.semester, AnonymousUser(), options())
+
+        self.assertEqual(run.status, GenerationRun.Status.DONE)
+        self.assertNotIn("version", run.result)
+        self.assertLessEqual(RESULT_KEYS, set(run.result))
+        self.assertEqual(
+            ScheduleVersion.objects.filter(semester=self.semester).count(), 0
+        )
+        self.assertEqual(
+            run.result["created"] + run.result["unassigned"],
+            lesson_count(self.semester),
+        )
 
 
 @override_settings(GENERATION_RUNNER="thread")

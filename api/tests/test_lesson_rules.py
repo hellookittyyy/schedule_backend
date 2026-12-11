@@ -393,7 +393,9 @@ class LessonRuleTests(StaffAPITestCase):
 
         self.client.force_authenticate(None)
         response = self.client.get(f'{self.url(lesson)}slots/')
-        self.assertEqual(response.status_code, 200)
+        # Slot diagnostics are staff-only: public readers get published copies,
+        # so a live lesson id has no public detail route (plan 0014 Task 5).
+        self.assertEqual(response.status_code, 404)
 
     def test_18_slot_report_query_count_is_constant(self):
         def add_lessons(start, count):

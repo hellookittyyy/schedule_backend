@@ -14,6 +14,7 @@ from rest_framework.exceptions import APIException
 from api.models import GenerationRun
 from api.services.generator import ScheduleGenerator
 from api.services.scheduling.errors import GenerationRunning
+from api.services.versions import create_version
 
 logger = logging.getLogger(__name__)
 
@@ -177,6 +178,15 @@ def _execute(run_id: int, in_thread: bool = False) -> None:
                 finished_at=timezone.now(),
             )
             return
+
+        try:
+            version = create_version(
+                run.semester, source="generation", user=run.created_by, run=run,
+                mode=run.mode, seed=params.get("seed"), metrics=result.get("metrics"),
+            )
+            result["version"] = {"id": version.id, "number": version.number}
+        except Exception:
+            logger.exception("Version for run %s not saved", run_id)
 
         now = timezone.now()
         _finish(

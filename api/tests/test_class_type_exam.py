@@ -74,7 +74,7 @@ class ClassTypeExamStaffAPITests(StaffAPITestCase):
         self.assertIs(ClassType.objects.get(pk=class_type.pk).is_exam, True)
 
 
-class ClassTypeExamLessonDetailsTests(APITestCase):
+class ClassTypeExamLessonDetailsTests(StaffAPITestCase):
     def test_lesson_details_expose_class_type_exam_flag(self):
         semester = make_semester()
         semester.synchronize_slots()
