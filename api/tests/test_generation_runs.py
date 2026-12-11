@@ -1,6 +1,6 @@
 """Background generation runs: runner, heartbeat and stale-run detection."""
 
-import time
+import threading
 from datetime import timedelta
 from io import StringIO
 from unittest import mock
@@ -340,12 +340,15 @@ class GenerationRunThreadTests(TransactionTestCase):
         semester = seed_semester()
 
         run = start_run(semester, AnonymousUser(), options())
-        deadline = time.monotonic() + 30
-        while time.monotonic() < deadline:
-            run = GenerationRun.objects.get(pk=run.pk)
-            if run.status not in GenerationRun.ACTIVE:
-                break
-            time.sleep(0.1)
+        # Wait for the worker instead of polling the table: the test database is
+        # in-memory SQLite with a shared cache, where a read from this thread makes
+        # the worker's write fail at once ("database table is locked").
+        worker = next(
+            t for t in threading.enumerate() if t.name == f"generation-run-{run.pk}"
+        )
+        worker.join(timeout=30)
+        self.assertFalse(worker.is_alive(), "runner thread still busy after 30 s")
+        run.refresh_from_db()
 
         self.assertEqual(run.status, GenerationRun.Status.DONE, run.error)
         self.assertEqual(run.progress, 100)
