@@ -1,4 +1,5 @@
 from django.contrib.auth import authenticate
+from django.db import IntegrityError, transaction
 from rest_framework import status
 from rest_framework.authtoken.models import Token
 from rest_framework.permissions import AllowAny, IsAuthenticated
@@ -49,7 +50,13 @@ class LoginView(APIView):
         if role_of(user) is None:
             return Response(NOT_STAFF, status=status.HTTP_403_FORBIDDEN)
 
-        token, _ = Token.objects.get_or_create(user=user)
+        try:
+            with transaction.atomic():
+                Token.objects.filter(user=user).delete()
+                token = Token.objects.create(user=user)
+        except IntegrityError:
+            # A concurrent login created the token first; reuse it.
+            token = Token.objects.get(user=user)
         return Response(
             {"token": token.key, "user": _user_data(user)},
             status=status.HTTP_200_OK,
