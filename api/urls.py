@@ -9,6 +9,7 @@ from api.views.generation import GenerateScheduleView, GenerationRunViewSet
 from api.views.dashboard import DashboardStatsView
 from api.views.auth import LoginView, LogoutView, MeView
 from api.views.versions import ScheduleVersionViewSet
+from api.views.ical import ical_group, ical_teacher
 
 router = DefaultRouter()
 router.register(r'groups', GroupViewSet, basename='group')
@@ -36,4 +37,6 @@ urlpatterns = [
     path('auth/login/', LoginView.as_view(), name='auth-login'),
     path('auth/logout/', LogoutView.as_view(), name='auth-logout'),
     path('auth/me/', MeView.as_view(), name='auth-me'),
+    path('ical/group/<int:pk>.ics', ical_group, name='ical-group'),
+    path('ical/teacher/<int:pk>.ics', ical_teacher, name='ical-teacher'),
 ]

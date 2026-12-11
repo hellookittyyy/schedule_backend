@@ -2,7 +2,7 @@
 
 from datetime import date, datetime, timezone as dt_timezone
 
-from django.test import TestCase
+from django.test import Client, TestCase
 
 from api.services.ical import (
     build_calendar,
@@ -147,3 +147,55 @@ class IcalBuilderTests(IcalDataMixin, TestCase):
         self.assertIn("SUMMARY:Фізика\\; механіка\\, ч.1 (Лекція)", lines)
         self.assertIn("LOCATION:ауд. 301\\, 2", lines)
         self.assertIn("DESCRIPTION:Іваненко І. І. · КН-1", lines)
+
+
+class IcalViewTests(IcalDataMixin, TestCase):
+    def test_group_feed_is_public_calendar(self):
+        response = self.client.get(f"/api/ical/group/{self.group.id}.ics")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response["Content-Type"], "text/calendar; charset=utf-8")
+        self.assertEqual(response["Cache-Control"], "public, max-age=900")
+        self.assertEqual(
+            response["Content-Disposition"],
+            f'inline; filename="rozklad-group-{self.group.id}.ics"',
+        )
+        body = unfold(response.content.decode("utf-8"))
+        self.assertTrue(body.startswith("BEGIN:VCALENDAR\r\n"))
+        self.assertEqual(body.count("BEGIN:VEVENT"), 2)
+        self.assertIn("X-WR-CALNAME:Розклад КН-1", body)
+        self.version.refresh_from_db()
+        stamp = self.version.published_at.astimezone(dt_timezone.utc)
+        self.assertIn(f"DTSTAMP:{stamp:%Y%m%dT%H%M%SZ}", body)
+
+    def test_teacher_feed(self):
+        response = self.client.get(f"/api/ical/teacher/{self.teacher.id}.ics")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            response["Content-Disposition"],
+            f'inline; filename="rozklad-teacher-{self.teacher.id}.ics"',
+        )
+        self.assertEqual(response.content.decode("utf-8").count("BEGIN:VEVENT"), 1)
+
+    def test_unknown_id_is_404(self):
+        self.assertEqual(self.client.get("/api/ical/group/99999.ics").status_code, 404)
+        self.assertEqual(self.client.get("/api/ical/teacher/99999.ics").status_code, 404)
+
+    def test_post_is_not_allowed(self):
+        client = Client(enforce_csrf_checks=True)
+        response = client.post(f"/api/ical/group/{self.group.id}.ics")
+        self.assertEqual(response.status_code, 405)
+
+
+class IcalNoSemesterTests(TestCase):
+    def test_empty_but_valid_calendar_without_semesters(self):
+        group = make_group(name="КН-0")
+
+        response = self.client.get(f"/api/ical/group/{group.id}.ics")
+
+        self.assertEqual(response.status_code, 200)
+        body = response.content.decode("utf-8")
+        self.assertTrue(body.startswith("BEGIN:VCALENDAR\r\n"))
+        self.assertTrue(body.endswith("END:VCALENDAR\r\n"))
+        self.assertNotIn("BEGIN:VEVENT", body)
