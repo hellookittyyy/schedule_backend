@@ -1,9 +1,11 @@
 """Tokens expire after TOKEN_TTL_HOURS and login rotates the token."""
 
 from datetime import timedelta
+from unittest import mock
 
 from django.contrib.auth import get_user_model
 from django.core.cache import cache
+from django.db.models.query import QuerySet
 from django.urls import reverse
 from django.utils import timezone
 from rest_framework import status
@@ -46,6 +48,18 @@ class TokenExpiryTests(APITestCase):
         self.assertNotEqual(first, second)
         self.assertEqual(self.me(first).status_code, status.HTTP_401_UNAUTHORIZED)
         self.assertEqual(self.me(second).status_code, status.HTTP_200_OK)
+
+    def test_concurrent_login_returns_existing_token(self):
+        existing = Token.objects.create(user=self.user)
+        # Simulate the race: delete is a no-op, so create hits the unique user.
+        with mock.patch.object(QuerySet, 'delete', return_value=(0, {})):
+            response = self.client.post(
+                reverse('auth-login'),
+                {'username': 'admin', 'password': 'pw'},
+                format='json',
+            )
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.json()['token'], existing.key)
 
     def test_logout_still_returns_204(self):
         token = self.login()
