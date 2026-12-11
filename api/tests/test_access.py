@@ -190,3 +190,31 @@ class AccessTests(APITestCase):
             HTTP_ACCESS_CONTROL_REQUEST_HEADERS='authorization, content-type',
         )
         self.assertNotIn('access-control-allow-origin', evil.headers)
+
+
+class LoginThrottleProxyTests(APITestCase):
+    def setUp(self):
+        cache.clear()
+
+    def _fail_login(self, forwarded_for):
+        return self.client.post(
+            reverse('auth-login'),
+            {'username': 'staff', 'password': 'nope'},
+            format='json',
+            HTTP_X_FORWARDED_FOR=forwarded_for,
+        )
+
+    def test_spoofed_first_hop_does_not_bypass_login_throttle(self):
+        for i in range(1, 11):
+            response = self._fail_login(f"10.0.0.{i}, 203.0.113.1")
+            self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        response = self._fail_login("10.0.0.99, 203.0.113.1")
+        self.assertEqual(response.status_code, status.HTTP_429_TOO_MANY_REQUESTS)
+
+    def test_distinct_client_ip_gets_its_own_bucket(self):
+        for i in range(1, 11):
+            response = self._fail_login(f"10.0.0.{i}, 203.0.113.1")
+            self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        response = self._fail_login("203.0.113.2")
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertEqual(response.json()['code'], 'invalid_credentials')

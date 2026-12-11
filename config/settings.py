@@ -129,5 +129,6 @@ REST_FRAMEWORK = {
         'rest_framework.authentication.SessionAuthentication',
     ],
     'DEFAULT_PERMISSION_CLASSES': ['api.permissions.IsStaffOrReadOnly'],
+    'NUM_PROXIES': 1,
     'DEFAULT_THROTTLE_RATES': {'login': '10/min'},
 }
