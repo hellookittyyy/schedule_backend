@@ -236,6 +236,10 @@ python manage.py test api
 
 Детальний опис сторінок наведено в README [клієнтської частини](https://github.com/hellookittyyy/schedule_frontend).
 
+## Приклади / скриншоти
+
+Скриншоти інтерфейсу наведено в README [клієнтської частини](https://github.com/hellookittyyy/schedule_frontend#приклади--скриншоти).
+
 ## Проблеми і рішення
 
 | Проблема | Рішення |
