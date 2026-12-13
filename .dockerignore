@@ -1,0 +1,17 @@
+.git
+.github
+.env
+.env.*
+.venv
+venv
+db.sqlite3*
+*.bak
+**/__pycache__
+**/*.pyc
+staticfiles
+docs
+CLAUDE.md
+GLOSSARY.md
+.claude
+.vscode
+.idea

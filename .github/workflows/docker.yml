@@ -1,0 +1,68 @@
+name: Docker
+
+on:
+  pull_request:
+    branches: [ main ]
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  docker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: schedule_backend
+    steps:
+      - name: Checkout backend
+        uses: actions/checkout@v4
+        with:
+          path: schedule_backend
+
+      - name: Checkout frontend
+        uses: actions/checkout@v4
+        with:
+          repository: hellookittyyy/schedule_frontend
+          path: schedule_frontend
+
+      - name: Start the containers
+        run: docker compose up --build --detach --wait --wait-timeout 180
+
+      - name: Check the API
+        run: curl --fail --silent --show-error http://127.0.0.1:8000/api/semesters/
+
+      - name: Check the public page
+        run: curl --fail --silent --show-error http://127.0.0.1:5500/
+
+      - name: Check the admin page
+        run: curl --fail --silent --show-error http://127.0.0.1:5500/admin/
+
+      - name: Run the tests in the container
+        run: docker compose exec -T backend python manage.py test api
+
+      - name: Create demo data
+        run: docker compose exec -T backend python manage.py seed_demo --size small
+
+      - name: Check the demo data
+        run: |
+          curl --fail --silent --show-error --output "$RUNNER_TEMP/semesters.json" http://127.0.0.1:8000/api/semesters/
+          grep -q 'Демо семестр' "$RUNNER_TEMP/semesters.json"
+
+      - name: Remove the containers
+        run: docker compose down
+
+      - name: Start the containers again
+        run: docker compose up --detach --wait --wait-timeout 180
+
+      - name: Check the demo data survived in the volume
+        run: |
+          curl --fail --silent --show-error --output "$RUNNER_TEMP/semesters.json" http://127.0.0.1:8000/api/semesters/
+          grep -q 'Демо семестр' "$RUNNER_TEMP/semesters.json"
+
+      - name: Show the logs
+        if: failure()
+        run: docker compose logs
