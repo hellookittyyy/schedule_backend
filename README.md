@@ -128,6 +128,43 @@ python scripts/dev-server.py
 python manage.py test api
 ```
 
+## Запуск через Docker
+
+Знадобляться Git і Docker з Docker Compose (у Windows та macOS — Docker Desktop).
+
+```bash
+git clone https://github.com/hellookittyyy/schedule_backend.git
+git clone https://github.com/hellookittyyy/schedule_frontend.git
+cd schedule_backend
+```
+
+Обидва репозиторії мають лежати поруч; якщо фронтенд лежить в іншому місці, вкажіть його шлях у змінній `FRONTEND_DIR`.
+
+Запуск збирання та старт контейнерів у фоновому режимі:
+
+```bash
+docker compose up --build --detach
+```
+
+Після старту доступні `http://127.0.0.1:8000/api/` (API) і `http://localhost:5500/` (клієнт).
+
+Створення адміністратора та демонстраційних даних:
+
+```bash
+docker compose exec backend python manage.py createsuperuser
+docker compose exec backend python manage.py seed_demo --size small
+```
+
+Перша команда створює обліковий запис адміністратора, друга — демонстраційний семестр із тестовими даними.
+
+Зупинка:
+
+```bash
+docker compose down
+```
+
+Команда `docker compose down --volumes` додатково видаляє том з базою даних, тобто всі дані.
+
 ## API приклади
 
 Базова адреса: `http://127.0.0.1:8000/api`. Більшість даних доступна для читання без входу. Для змін потрібен заголовок `Authorization: Token <token>` адміністратора; викладач може змінювати лише власні обмеження щодо часу.
